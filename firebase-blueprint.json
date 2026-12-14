@@ -1,0 +1,263 @@
+{
+  "entities": {
+    "Student": {
+      "title": "Student",
+      "description": "A tutoring student profile owned by the signed-in tutor, storing full profile details, journey progress, and recurring grammar memory.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the tutor who owns this student profile.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Student display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "level": {
+          "type": "string",
+          "description": "Estimated CEFR level (e.g., A2, B1, B2, C1).",
+          "maxLength": 40
+        },
+        "goals": {
+          "type": "string",
+          "description": "Student learning goals.",
+          "maxLength": 500
+        },
+        "learningLanguage": {
+          "type": "string",
+          "description": "Language being learned (e.g., English).",
+          "maxLength": 40
+        },
+        "nativeLanguage": {
+          "type": "string",
+          "description": "Student native language.",
+          "maxLength": 60
+        },
+        "englishVariant": {
+          "type": "string",
+          "description": "Preferred English variant: British English or American English.",
+          "maxLength": 30
+        },
+        "hourlyRate": {
+          "type": "string",
+          "description": "Hourly tutoring rate label (e.g., $20/hr).",
+          "maxLength": 30
+        },
+        "email": {
+          "type": "string",
+          "description": "Student email where PDFs are sent.",
+          "maxLength": 120
+        },
+        "notes": {
+          "type": "string",
+          "description": "Private tutor notes about the student.",
+          "maxLength": 2000
+        },
+        "status": {
+          "type": "string",
+          "description": "Student status: active or inactive.",
+          "maxLength": 20
+        },
+        "trend": {
+          "type": "string",
+          "description": "Progress trend: Progressing, Holding steady, or Needs focus.",
+          "maxLength": 30
+        },
+        "vocabBankCount": {
+          "type": "number",
+          "description": "Total vocabulary words taught across all lessons."
+        },
+        "focusItems": {
+          "type": "array",
+          "description": "Tracked focus areas with lesson counts and open/resolved status (max 30)."
+        },
+        "recurringMistakes": {
+          "type": "array",
+          "description": "Bounded list (max 15) of active recurring grammar or usage focus areas."
+        },
+        "lessonCount": {
+          "type": "number",
+          "description": "Total number of saved lessons for this student."
+        },
+        "lastSpeakingTime": {
+          "type": "number",
+          "description": "Student speaking time percentage from the most recent lesson (0-100)."
+        },
+        "lastLessonDate": {
+          "type": "string",
+          "description": "Display date of the most recent lesson.",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["ownerId", "name", "lessonCount", "lastSpeakingTime", "lastLessonDate", "createdAt", "updatedAt"]
+    },
+    "LessonNote": {
+      "title": "LessonNote",
+      "description": "A saved Recap by Bibi lesson record containing student-facing notes and private tutor coaching feedback.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the tutor who owns this lesson.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentId": {
+          "type": "string",
+          "description": "Parent student document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lessonNumber": {
+          "type": "number",
+          "description": "Sequential lesson number for this student."
+        },
+        "status": {
+          "type": "string",
+          "description": "Workflow status: draft (Needs review), confirmed (Confirmed), or sent (Completed).",
+          "maxLength": 20
+        },
+        "title": {
+          "type": "string",
+          "description": "Lesson title.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "date": {
+          "type": "string",
+          "description": "Display date of the lesson (e.g., Dec 13, 2026).",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "isoDate": {
+          "type": "string",
+          "description": "ISO date YYYY-MM-DD for monthly report grouping.",
+          "maxLength": 20
+        },
+        "sourceType": {
+          "type": "string",
+          "description": "Source input format: audio or text.",
+          "maxLength": 16
+        },
+        "observedLevel": {
+          "type": "string",
+          "description": "Observed CEFR level during this lesson.",
+          "maxLength": 30
+        },
+        "lessonEndedAt": {
+          "type": "string",
+          "description": "Private tutor note on where the lesson ended.",
+          "maxLength": 400
+        },
+        "speakingTimePercent": {
+          "type": "number",
+          "description": "Estimated student speaking time percentage (0-100)."
+        },
+        "lessonLength": {
+          "type": "string",
+          "description": "Lesson duration label (e.g., 50 min).",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "newWordsCount": {
+          "type": "number",
+          "description": "Count of vocabulary items taught."
+        },
+        "vocabulary": {
+          "type": "array",
+          "description": "Vocabulary cards (max 20)."
+        },
+        "grammar": {
+          "type": "array",
+          "description": "Grammar corrections (max 20)."
+        },
+        "pronunciation": {
+          "type": "array",
+          "description": "Pronunciation guides (max 15)."
+        },
+        "whatWentWell": {
+          "type": "array",
+          "description": "Student strengths (max 10)."
+        },
+        "areasToImprove": {
+          "type": "array",
+          "description": "Student areas to improve (max 10)."
+        },
+        "homework": {
+          "type": "string",
+          "description": "Homework assignment text.",
+          "maxLength": 2000
+        },
+        "tutorNote": {
+          "type": "string",
+          "description": "Personal encouragement note from the tutor.",
+          "maxLength": 2000
+        },
+        "tutorTips": {
+          "type": "array",
+          "description": "Private tutoring tips (max 10)."
+        },
+        "tutorImprovements": {
+          "type": "array",
+          "description": "Private feedback on how the tutor can improve (max 10)."
+        },
+        "nextLessonSuggestions": {
+          "type": "array",
+          "description": "Private topic and activity ideas for the next lesson (max 10)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "studentId",
+        "title",
+        "date",
+        "speakingTimePercent",
+        "lessonLength",
+        "newWordsCount",
+        "vocabulary",
+        "grammar",
+        "pronunciation",
+        "whatWentWell",
+        "areasToImprove",
+        "homework",
+        "tutorNote",
+        "tutorTips",
+        "tutorImprovements",
+        "nextLessonSuggestions",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Tutor-owned student profiles and progress summaries."
+    },
+    "/students/{studentId}/lessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/LessonNote" },
+      "description": "Lesson notes and private tutor coaching insights scoped under each student."
+    }
+  }
+}

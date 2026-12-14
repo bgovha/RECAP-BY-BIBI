@@ -1,0 +1,6 @@
+{
+  "name": "BumbleNote — Christmas Traditions and Markets",
+  "description": "Lesson notes for Fernando prepared by Brenda, covering vocabulary, grammar, pronunciation, feedback, and homework.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

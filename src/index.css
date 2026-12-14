@@ -1,0 +1,91 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Lora", Georgia, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --color-ink: #2b231d;
+  --color-ink-muted: #5d534a;
+  --color-ink-subtle: #786e65;
+  --color-desk: #eeece7;
+  --color-paper: #ffffff;
+  --color-mist: #e9f1f7;
+  --color-mist-line: #c6d8e5;
+  --color-cream: #fef6dc;
+  --color-cream-line: #f3e4b2;
+  --color-hairline: #e4e0d8;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--color-desk);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--color-desk);
+    color: var(--color-ink);
+  }
+}
+
+.document-sheet {
+  width: 100%;
+  max-width: 816px;
+  min-height: 1056px;
+  background-color: var(--color-paper);
+  box-shadow: 0 2px 14px rgba(43, 35, 29, 0.08), 0 1px 2px rgba(43, 35, 29, 0.05);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 52px 58px 36px;
+}
+
+@media (max-width: 640px) {
+  .document-sheet {
+    min-height: auto;
+    padding: 28px 22px 24px;
+  }
+}
+
+@media print {
+  @page {
+    size: letter portrait;
+    margin: 0;
+  }
+
+  html,
+  body {
+    background-color: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-wrapper {
+    padding: 0 !important;
+    gap: 0 !important;
+  }
+
+  .document-sheet {
+    max-width: 100% !important;
+    width: 8.5in !important;
+    height: 11in !important;
+    min-height: 11in !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 0.55in 0.6in 0.42in !important;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .document-sheet:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}
