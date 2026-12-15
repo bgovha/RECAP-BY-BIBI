@@ -160,7 +160,7 @@ export function StudentPortalView({
               </button>
               <button
                 type="button"
-                onClick={() => generateLessonPdf(selectedLesson, student.name, 'Your Tutor')}
+                onClick={() => generateLessonPdf(selectedLesson, student.name, 'Brenda')}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-ink text-white text-xs font-semibold hover:bg-[#3f342c] cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -342,7 +342,7 @@ export function StudentPortalView({
                 )}
               </div>
               <p className="text-xs text-ink-muted">
-                Let your tutor know any topic, vocabulary, grammar question, or speaking practice you’d like to focus on next time.
+                Let Brenda know any topic, vocabulary, grammar question, or speaking practice you’d like to focus on next time.
               </p>
               <textarea
                 rows={3}
@@ -444,7 +444,7 @@ export function StudentPortalView({
                           student,
                           activeMonthOption.items,
                           activeMonthOption.label,
-                          'Your Tutor',
+                          'Brenda',
                         )
                       }
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-hairline bg-desk/70 hover:bg-desk text-xs font-semibold text-ink cursor-pointer"
@@ -485,7 +485,7 @@ export function StudentPortalView({
                       <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
-                          onClick={() => generateLessonPdf(lesson, student.name, 'Your Tutor')}
+                          onClick={() => generateLessonPdf(lesson, student.name, 'Brenda')}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-hairline bg-white hover:bg-desk text-xs font-semibold text-ink cursor-pointer"
                           title="Download PDF"
                         >
