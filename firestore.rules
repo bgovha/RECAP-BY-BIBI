@@ -35,6 +35,13 @@ service cloud.firestore {
       return val is list && val.size() <= maxSize && (val.size() == 0 || val[0] is map);
     }
 
+    // Only Brenda is allowed to act as a tutor for now; all other signed-in users are students only.
+    function isTutor() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'brendagovha1@gmail.com';
+    }
+
     function isStudentEmailMatch(data) {
       return isSignedIn()
         && ('emailLower' in data)
@@ -124,17 +131,15 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Tutor-owned student profiles (with read-only + next-lesson suggestion access for the matched student email)
+    // Tutor-owned student profiles (tutor restricted to brendagovha1@gmail.com; matched student gets read-only + next-lesson suggestion)
     match /students/{studentId} {
-      allow list: if isSignedIn() && (
-        existing().ownerId == request.auth.uid
+      allow list: if (isTutor() && existing().ownerId == request.auth.uid)
+        || isStudentEmailMatch(existing());
+      allow get: if isValidId(studentId) && (
+        (isTutor() && existing().ownerId == request.auth.uid)
         || isStudentEmailMatch(existing())
       );
-      allow get: if isSignedIn() && isValidId(studentId) && (
-        existing().ownerId == request.auth.uid
-        || isStudentEmailMatch(existing())
-      );
-      allow create: if isSignedIn()
+      allow create: if isTutor()
         && isValidId(studentId)
         && incoming().ownerId == request.auth.uid
         && incoming().keys().hasAll(['ownerId', 'name', 'lessonCount', 'lastSpeakingTime', 'lastLessonDate', 'createdAt', 'updatedAt'])
@@ -149,28 +154,28 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (existing().ownerId == request.auth.uid
+          (isTutor() && existing().ownerId == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'level', 'goals', 'learningLanguage', 'nativeLanguage', 'englishVariant', 'hourlyRate', 'email', 'emailLower', 'accessCodeHash', 'accessCodeHint', 'studentSuggestion', 'studentSuggestionUpdatedAt', 'notes', 'status', 'trend', 'vocabBankCount', 'focusItems', 'recurringMistakes', 'lessonCount', 'lastSpeakingTime', 'lastLessonDate', 'updatedAt']))
           || (isStudentEmailMatch(existing())
             && incoming().diff(existing()).affectedKeys().hasOnly(['studentSuggestion', 'studentSuggestionUpdatedAt', 'updatedAt']))
         );
-      allow delete: if isSignedIn() && isValidId(studentId) && existing().ownerId == request.auth.uid;
+      allow delete: if isTutor() && isValidId(studentId) && existing().ownerId == request.auth.uid;
 
       // Lessons subcollection (Master Gate checks parent student ownership; matched student may read confirmed/sent only)
       match /lessons/{lessonId} {
-        allow list: if isSignedIn() && (
-          (get(/databases/$(database)/documents/students/$(studentId)).data.ownerId == request.auth.uid
+        allow list: if (isTutor()
+            && get(/databases/$(database)/documents/students/$(studentId)).data.ownerId == request.auth.uid
+            && existing().ownerId == request.auth.uid)
+          || (isStudentEmailMatch(get(/databases/$(database)/documents/students/$(studentId)).data)
+            && existing().status in ['confirmed', 'sent']);
+        allow get: if isValidId(studentId) && isValidId(lessonId) && (
+          (isTutor()
+            && get(/databases/$(database)/documents/students/$(studentId)).data.ownerId == request.auth.uid
             && existing().ownerId == request.auth.uid)
           || (isStudentEmailMatch(get(/databases/$(database)/documents/students/$(studentId)).data)
             && existing().status in ['confirmed', 'sent'])
         );
-        allow get: if isSignedIn() && isValidId(studentId) && isValidId(lessonId) && (
-          (get(/databases/$(database)/documents/students/$(studentId)).data.ownerId == request.auth.uid
-            && existing().ownerId == request.auth.uid)
-          || (isStudentEmailMatch(get(/databases/$(database)/documents/students/$(studentId)).data)
-            && existing().status in ['confirmed', 'sent'])
-        );
-        allow create: if isSignedIn()
+        allow create: if isTutor()
           && isValidId(studentId)
           && isValidId(lessonId)
           && incoming().ownerId == request.auth.uid
@@ -180,7 +185,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/students/$(studentId))
           && get(/databases/$(database)/documents/students/$(studentId)).data.ownerId == request.auth.uid;
-        allow update: if isSignedIn()
+        allow update: if isTutor()
           && isValidId(studentId)
           && isValidId(lessonId)
           && isValidLesson(incoming(), studentId)
@@ -190,7 +195,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly(['lessonNumber', 'status', 'title', 'date', 'isoDate', 'sourceType', 'observedLevel', 'lessonEndedAt', 'speakingTimePercent', 'lessonLength', 'newWordsCount', 'vocabulary', 'grammar', 'pronunciation', 'whatWentWell', 'areasToImprove', 'homework', 'tutorNote', 'tutorTips', 'tutorImprovements', 'nextLessonSuggestions'])
           && get(/databases/$(database)/documents/students/$(studentId)).data.ownerId == request.auth.uid;
-        allow delete: if isSignedIn()
+        allow delete: if isTutor()
           && isValidId(studentId)
           && isValidId(lessonId)
           && existing().ownerId == request.auth.uid
@@ -202,7 +207,7 @@ service cloud.firestore {
     match /studentPortal/{codeHash} {
       allow list: if false;
       allow get: if isValidHash(codeHash);
-      allow create: if isSignedIn()
+      allow create: if isTutor()
         && isValidHash(codeHash)
         && incoming().ownerId == request.auth.uid
         && isValidPortal(incoming())
@@ -213,10 +218,10 @@ service cloud.firestore {
         && incoming().studentId == existing().studentId
         && incoming().updatedAt == request.time
         && (
-          (isSignedIn() && existing().ownerId == request.auth.uid)
+          (isTutor() && existing().ownerId == request.auth.uid)
           || incoming().diff(existing()).affectedKeys().hasOnly(['studentSuggestion', 'studentSuggestionUpdatedAt', 'updatedAt'])
         );
-      allow delete: if isSignedIn() && isValidHash(codeHash) && existing().ownerId == request.auth.uid;
+      allow delete: if isTutor() && isValidHash(codeHash) && existing().ownerId == request.auth.uid;
     }
   }
 }

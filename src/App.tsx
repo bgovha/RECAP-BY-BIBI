@@ -57,6 +57,7 @@ import type {
 } from './types';
 
 type ActiveSection = 'students' | 'lessons';
+const ALLOWED_TUTOR_EMAIL = 'brendagovha1@gmail.com';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -149,14 +150,20 @@ export default function App() {
     }
     void (async () => {
       setRoleChecked(false);
-      const list = await loadStudents();
-      if (list.length > 0) {
+      const userEmailLower = (user.email ?? '').trim().toLowerCase();
+      if (userEmailLower === ALLOWED_TUTOR_EMAIL) {
         setPortalStudent(null);
+        const list = await loadStudents();
         setRoleChecked(true);
-        void loadAllLessons(list);
+        if (list.length > 0) {
+          void loadAllLessons(list);
+        }
         return;
       }
-      // If user has no owned tutor students, check if their Google email matches a student profile
+
+      // Non-tutor accounts may only ever access their matched student profile.
+      setStudents([]);
+      setAllLessons([]);
       try {
         const matches = await fetchMyStudentProfiles();
         if (matches.length > 0) {
@@ -567,10 +574,10 @@ export default function App() {
             Recap by Bibi
           </p>
           <h1 className="mt-4 font-serif text-[30px] leading-tight text-ink [text-wrap:balance]">
-            Tutor Workspace
+            Welcome back
           </h1>
           <p className="mt-3 text-sm leading-relaxed text-ink-muted">
-            Tutors manage lessons, live recordings, and coaching. Students can sign in with their email or private access code to view progress and download PDFs.
+            Students can sign in with their registered Google email or private access code to view progress, download PDFs, and suggest next-lesson topics.
           </p>
 
           {errorBanner && (
@@ -656,6 +663,91 @@ export default function App() {
         }}
         onSignOut={handleSignOut}
       />
+    );
+  }
+
+  const isAllowedTutor = (user.email ?? '').trim().toLowerCase() === ALLOWED_TUTOR_EMAIL;
+  if (!isAllowedTutor) {
+    const handleStudentCodeSubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setErrorBanner(null);
+      const clean = accessCodeInput.trim();
+      if (!clean) {
+        setErrorBanner('Please enter the access code your tutor sent you.');
+        return;
+      }
+      setAccessCodeLoading(true);
+      try {
+        const result = await fetchPortalByAccessCode(clean);
+        if (!result) {
+          setErrorBanner('That access code was not found or has been revoked. Please check with your tutor.');
+          return;
+        }
+        setPortalStudent(result.student);
+        setPortalLessons(result.lessons);
+        setPortalCodeHash(result.codeHash);
+      } catch {
+        setErrorBanner('Could not verify access code right now. Please try again.');
+      } finally {
+        setAccessCodeLoading(false);
+      }
+    };
+
+    return (
+      <div className="min-h-screen bg-desk flex items-center justify-center p-6">
+        <div className="w-full max-w-md bg-white border border-hairline rounded-2xl p-8 sm:p-10 shadow-sm text-center">
+          <div className="flex justify-center">
+            <RecapLogo className="w-16 h-16" />
+          </div>
+          <p className="mt-2.5 text-[11px] font-bold tracking-[0.14em] text-ink uppercase">
+            Recap by Bibi
+          </p>
+          <h1 className="mt-4 font-serif text-[28px] leading-tight text-ink">
+            Student Portal
+          </h1>
+          <p className="mt-3 text-sm leading-relaxed text-ink-muted">
+            We couldn’t find a student profile linked to <span className="font-semibold text-ink">{user.email}</span>. Tutor sign-ups are currently closed—if you’re a student, enter your private access code below or sign in with the email you shared with your tutor.
+          </p>
+
+          {errorBanner && (
+            <div className="mt-5 rounded-lg bg-[#fdf2f1] border border-[#efc9c5] px-4 py-2.5 text-xs text-[#8f2d24] text-left">
+              {errorBanner}
+            </div>
+          )}
+
+          <form onSubmit={handleStudentCodeSubmit} className="mt-6 space-y-2.5 text-left">
+            <label htmlFor="signed-in-access-code" className="block text-xs font-semibold text-ink">
+              Student access code
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="signed-in-access-code"
+                type="text"
+                value={accessCodeInput}
+                onChange={(e) => setAccessCodeInput(e.target.value.toUpperCase())}
+                placeholder="RB-XXXX-XXXX"
+                className="flex-1 px-3.5 py-2.5 text-sm font-mono tracking-wider rounded-lg border border-hairline focus:outline-none focus:ring-2 focus:ring-mist-line"
+              />
+              <button
+                type="submit"
+                disabled={accessCodeLoading}
+                className="px-4 py-2.5 rounded-lg border border-mist-line bg-mist text-[#2d587a] text-xs font-semibold hover:bg-[#dce8f2] cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                {accessCodeLoading ? 'Checking…' : 'Open'}
+              </button>
+            </div>
+          </form>
+
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="mt-6 w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg border border-hairline bg-white text-xs font-semibold text-ink hover:bg-desk transition-colors cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Sign out and try another email</span>
+          </button>
+        </div>
+      </div>
     );
   }
 
