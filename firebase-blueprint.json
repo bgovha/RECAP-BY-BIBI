@@ -50,8 +50,33 @@
         },
         "email": {
           "type": "string",
-          "description": "Student email where PDFs are sent.",
+          "description": "Student email where PDFs are sent and used for Student Portal login.",
           "maxLength": 120
+        },
+        "emailLower": {
+          "type": "string",
+          "description": "Lowercase copy of student email for case-insensitive Student Portal rule matching.",
+          "maxLength": 120
+        },
+        "accessCodeHash": {
+          "type": "string",
+          "description": "SHA-256 hash of the student's private access code (empty if not generated).",
+          "maxLength": 64
+        },
+        "accessCodeHint": {
+          "type": "string",
+          "description": "Masked display hint for the active access code (e.g., RB-••••-9P2X).",
+          "maxLength": 24
+        },
+        "studentSuggestion": {
+          "type": "string",
+          "description": "Optional topic or request submitted by the student for their next lesson.",
+          "maxLength": 1000
+        },
+        "studentSuggestionUpdatedAt": {
+          "type": "string",
+          "description": "Display timestamp of when the student last updated their next-lesson suggestion.",
+          "maxLength": 40
         },
         "notes": {
           "type": "string",
@@ -248,6 +273,29 @@
         "nextLessonSuggestions",
         "createdAt"
       ]
+    },
+    "StudentPortal": {
+      "title": "StudentPortal",
+      "description": "Sanitized read-only student portal mirror keyed by the SHA-256 hash of a student's private access code. Contains NO private tutor notes, hourly rates, drafts, or coaching feedback.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "level": { "type": "string", "maxLength": 40 },
+        "goals": { "type": "string", "maxLength": 500 },
+        "englishVariant": { "type": "string", "maxLength": 30 },
+        "trend": { "type": "string", "maxLength": 30 },
+        "vocabBankCount": { "type": "number" },
+        "lessonCount": { "type": "number" },
+        "lastSpeakingTime": { "type": "number" },
+        "focusItems": { "type": "array" },
+        "lessons": { "type": "array" },
+        "studentSuggestion": { "type": "string", "maxLength": 1000 },
+        "studentSuggestionUpdatedAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "studentId", "name", "lessonCount", "lastSpeakingTime", "updatedAt"]
     }
   },
   "firestore": {
@@ -258,6 +306,10 @@
     "/students/{studentId}/lessons/{lessonId}": {
       "schema": { "$ref": "#/entities/LessonNote" },
       "description": "Lesson notes and private tutor coaching insights scoped under each student."
+    },
+    "/studentPortal/{codeHash}": {
+      "schema": { "$ref": "#/entities/StudentPortal" },
+      "description": "Capability-keyed sanitized student view for email-free access code login (no list allowed)."
     }
   }
 }

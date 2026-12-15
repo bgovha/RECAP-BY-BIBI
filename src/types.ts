@@ -39,6 +39,11 @@ export interface StudentRecord {
   englishVariant: EnglishVariant;
   hourlyRate: string;
   email: string;
+  emailLower: string;
+  accessCodeHash: string;
+  accessCodeHint: string;
+  studentSuggestion: string;
+  studentSuggestionUpdatedAt: string;
   notes: string;
   status: StudentStatus;
   trend: StudentTrend;

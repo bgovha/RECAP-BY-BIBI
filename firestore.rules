@@ -23,6 +23,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidHash(id) {
+      return id is string && id.size() == 64 && id.matches('^[a-f0-9]{64}$');
+    }
+
     function isBoundedStringList(val, maxSize) {
       return val is list && val.size() <= maxSize && (val.size() == 0 || val[0] is string);
     }
@@ -31,10 +35,18 @@ service cloud.firestore {
       return val is list && val.size() <= maxSize && (val.size() == 0 || val[0] is map);
     }
 
+    function isStudentEmailMatch(data) {
+      return isSignedIn()
+        && ('emailLower' in data)
+        && data.emailLower is string
+        && data.emailLower.size() > 0
+        && request.auth.token.email is string
+        && data.emailLower == request.auth.token.email.lower();
+    }
+
     function isValidStudent(data) {
       return data.ownerId is string
         && isValidId(data.ownerId)
-        && data.ownerId == request.auth.uid
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && (!('level' in data) || (data.level is string && data.level.size() <= 40))
         && (!('goals' in data) || (data.goals is string && data.goals.size() <= 500))
@@ -43,6 +55,11 @@ service cloud.firestore {
         && (!('englishVariant' in data) || (data.englishVariant is string && data.englishVariant.size() <= 30))
         && (!('hourlyRate' in data) || (data.hourlyRate is string && data.hourlyRate.size() <= 30))
         && (!('email' in data) || (data.email is string && data.email.size() <= 120))
+        && (!('emailLower' in data) || (data.emailLower is string && data.emailLower.size() <= 120))
+        && (!('accessCodeHash' in data) || (data.accessCodeHash is string && data.accessCodeHash.size() <= 64))
+        && (!('accessCodeHint' in data) || (data.accessCodeHint is string && data.accessCodeHint.size() <= 24))
+        && (!('studentSuggestion' in data) || (data.studentSuggestion is string && data.studentSuggestion.size() <= 1000))
+        && (!('studentSuggestionUpdatedAt' in data) || (data.studentSuggestionUpdatedAt is string && data.studentSuggestionUpdatedAt.size() <= 40))
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
         && (!('status' in data) || (data.status in ['active', 'inactive']))
         && (!('trend' in data) || (data.trend in ['Progressing', 'Holding steady', 'Needs focus']))
@@ -87,40 +104,76 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // Tutor-owned student profiles
+    function isValidPortal(data) {
+      return data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.studentId is string
+        && isValidId(data.studentId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && (!('level' in data) || (data.level is string && data.level.size() <= 40))
+        && (!('goals' in data) || (data.goals is string && data.goals.size() <= 500))
+        && (!('englishVariant' in data) || (data.englishVariant is string && data.englishVariant.size() <= 30))
+        && (!('trend' in data) || (data.trend is string && data.trend.size() <= 30))
+        && (!('vocabBankCount' in data) || (data.vocabBankCount is number && data.vocabBankCount >= 0 && data.vocabBankCount <= 100000))
+        && data.lessonCount is number && data.lessonCount >= 0 && data.lessonCount <= 10000
+        && data.lastSpeakingTime is number && data.lastSpeakingTime >= 0 && data.lastSpeakingTime <= 100
+        && (!('focusItems' in data) || isBoundedMapList(data.focusItems, 30))
+        && (!('lessons' in data) || isBoundedMapList(data.lessons, 100))
+        && (!('studentSuggestion' in data) || (data.studentSuggestion is string && data.studentSuggestion.size() <= 1000))
+        && (!('studentSuggestionUpdatedAt' in data) || (data.studentSuggestionUpdatedAt is string && data.studentSuggestionUpdatedAt.size() <= 40))
+        && data.updatedAt is timestamp;
+    }
+
+    // Tutor-owned student profiles (with read-only + next-lesson suggestion access for the matched student email)
     match /students/{studentId} {
-      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
-      allow get: if isSignedIn() && isValidId(studentId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && (
+        existing().ownerId == request.auth.uid
+        || isStudentEmailMatch(existing())
+      );
+      allow get: if isSignedIn() && isValidId(studentId) && (
+        existing().ownerId == request.auth.uid
+        || isStudentEmailMatch(existing())
+      );
       allow create: if isSignedIn()
         && isValidId(studentId)
+        && incoming().ownerId == request.auth.uid
         && incoming().keys().hasAll(['ownerId', 'name', 'lessonCount', 'lastSpeakingTime', 'lastLessonDate', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['ownerId', 'name', 'level', 'goals', 'learningLanguage', 'nativeLanguage', 'englishVariant', 'hourlyRate', 'email', 'notes', 'status', 'trend', 'vocabBankCount', 'focusItems', 'recurringMistakes', 'lessonCount', 'lastSpeakingTime', 'lastLessonDate', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'name', 'level', 'goals', 'learningLanguage', 'nativeLanguage', 'englishVariant', 'hourlyRate', 'email', 'emailLower', 'accessCodeHash', 'accessCodeHint', 'studentSuggestion', 'studentSuggestionUpdatedAt', 'notes', 'status', 'trend', 'vocabBankCount', 'focusItems', 'recurringMistakes', 'lessonCount', 'lastSpeakingTime', 'lastLessonDate', 'createdAt', 'updatedAt'])
         && isValidStudent(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isSignedIn()
         && isValidId(studentId)
         && isValidStudent(incoming())
-        && existing().ownerId == request.auth.uid
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'level', 'goals', 'learningLanguage', 'nativeLanguage', 'englishVariant', 'hourlyRate', 'email', 'notes', 'status', 'trend', 'vocabBankCount', 'focusItems', 'recurringMistakes', 'lessonCount', 'lastSpeakingTime', 'lastLessonDate', 'updatedAt']);
+        && (
+          (existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'level', 'goals', 'learningLanguage', 'nativeLanguage', 'englishVariant', 'hourlyRate', 'email', 'emailLower', 'accessCodeHash', 'accessCodeHint', 'studentSuggestion', 'studentSuggestionUpdatedAt', 'notes', 'status', 'trend', 'vocabBankCount', 'focusItems', 'recurringMistakes', 'lessonCount', 'lastSpeakingTime', 'lastLessonDate', 'updatedAt']))
+          || (isStudentEmailMatch(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['studentSuggestion', 'studentSuggestionUpdatedAt', 'updatedAt']))
+        );
       allow delete: if isSignedIn() && isValidId(studentId) && existing().ownerId == request.auth.uid;
 
-      // Lessons subcollection (Master Gate checks parent student ownership)
+      // Lessons subcollection (Master Gate checks parent student ownership; matched student may read confirmed/sent only)
       match /lessons/{lessonId} {
-        allow list: if isSignedIn()
-          && get(/databases/$(database)/documents/students/$(studentId)).data.ownerId == request.auth.uid
-          && existing().ownerId == request.auth.uid;
-        allow get: if isSignedIn()
-          && isValidId(studentId)
-          && isValidId(lessonId)
-          && get(/databases/$(database)/documents/students/$(studentId)).data.ownerId == request.auth.uid
-          && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && (
+          (get(/databases/$(database)/documents/students/$(studentId)).data.ownerId == request.auth.uid
+            && existing().ownerId == request.auth.uid)
+          || (isStudentEmailMatch(get(/databases/$(database)/documents/students/$(studentId)).data)
+            && existing().status in ['confirmed', 'sent'])
+        );
+        allow get: if isSignedIn() && isValidId(studentId) && isValidId(lessonId) && (
+          (get(/databases/$(database)/documents/students/$(studentId)).data.ownerId == request.auth.uid
+            && existing().ownerId == request.auth.uid)
+          || (isStudentEmailMatch(get(/databases/$(database)/documents/students/$(studentId)).data)
+            && existing().status in ['confirmed', 'sent'])
+        );
         allow create: if isSignedIn()
           && isValidId(studentId)
           && isValidId(lessonId)
+          && incoming().ownerId == request.auth.uid
           && incoming().keys().hasAll(['ownerId', 'studentId', 'title', 'date', 'speakingTimePercent', 'lessonLength', 'newWordsCount', 'vocabulary', 'grammar', 'pronunciation', 'whatWentWell', 'areasToImprove', 'homework', 'tutorNote', 'tutorTips', 'tutorImprovements', 'nextLessonSuggestions', 'createdAt'])
           && incoming().keys().hasOnly(['ownerId', 'studentId', 'lessonNumber', 'status', 'title', 'date', 'isoDate', 'sourceType', 'observedLevel', 'lessonEndedAt', 'speakingTimePercent', 'lessonLength', 'newWordsCount', 'vocabulary', 'grammar', 'pronunciation', 'whatWentWell', 'areasToImprove', 'homework', 'tutorNote', 'tutorTips', 'tutorImprovements', 'nextLessonSuggestions', 'createdAt'])
           && isValidLesson(incoming(), studentId)
@@ -143,6 +196,27 @@ service cloud.firestore {
           && existing().ownerId == request.auth.uid
           && get(/databases/$(database)/documents/students/$(studentId)).data.ownerId == request.auth.uid;
       }
+    }
+
+    // Capability-keyed sanitized Student Portal mirror (exact SHA-256 access code hash required; NO list allowed)
+    match /studentPortal/{codeHash} {
+      allow list: if false;
+      allow get: if isValidHash(codeHash);
+      allow create: if isSignedIn()
+        && isValidHash(codeHash)
+        && incoming().ownerId == request.auth.uid
+        && isValidPortal(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidHash(codeHash)
+        && isValidPortal(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().studentId == existing().studentId
+        && incoming().updatedAt == request.time
+        && (
+          (isSignedIn() && existing().ownerId == request.auth.uid)
+          || incoming().diff(existing()).affectedKeys().hasOnly(['studentSuggestion', 'studentSuggestionUpdatedAt', 'updatedAt'])
+        );
+      allow delete: if isSignedIn() && isValidHash(codeHash) && existing().ownerId == request.auth.uid;
     }
   }
 }

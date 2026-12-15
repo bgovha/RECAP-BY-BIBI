@@ -3,15 +3,18 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
+import { generateAccessCode, hashAccessCode, makeAccessCodeHint } from './accessCode';
 import type {
   AnalyzedLessonResponse,
   EnglishVariant,
@@ -80,6 +83,11 @@ function mapStudentDoc(id: string, data: Record<string, unknown>, uid: string): 
     englishVariant,
     hourlyRate: String(data.hourlyRate ?? ''),
     email: String(data.email ?? ''),
+    emailLower: String(data.emailLower ?? String(data.email ?? '').trim().toLowerCase()),
+    accessCodeHash: String(data.accessCodeHash ?? ''),
+    accessCodeHint: String(data.accessCodeHint ?? ''),
+    studentSuggestion: String(data.studentSuggestion ?? ''),
+    studentSuggestionUpdatedAt: String(data.studentSuggestionUpdatedAt ?? ''),
     notes: String(data.notes ?? ''),
     status,
     trend,
@@ -181,6 +189,11 @@ export async function createStudent(input: CreateStudentInput): Promise<StudentR
     englishVariant: input.englishVariant || 'British English',
     hourlyRate: (input.hourlyRate?.trim() || '').slice(0, 30),
     email: (input.email?.trim() || '').slice(0, 120),
+    emailLower: (input.email?.trim().toLowerCase() || '').slice(0, 120),
+    accessCodeHash: '',
+    accessCodeHint: '',
+    studentSuggestion: '',
+    studentSuggestionUpdatedAt: '',
     notes: (input.notes?.trim() || '').slice(0, 2000),
     status: 'active' as StudentStatus,
     trend: 'Progressing' as StudentTrend,
@@ -237,7 +250,11 @@ export async function updateStudentProfile(
   if (updates.hourlyRate !== undefined) {
     cleanUpdates.hourlyRate = updates.hourlyRate.trim().slice(0, 30);
   }
-  if (updates.email !== undefined) cleanUpdates.email = updates.email.trim().slice(0, 120);
+  if (updates.email !== undefined) {
+    const cleanEmail = updates.email.trim().slice(0, 120);
+    cleanUpdates.email = cleanEmail;
+    cleanUpdates.emailLower = cleanEmail.toLowerCase();
+  }
   if (updates.notes !== undefined) cleanUpdates.notes = updates.notes.slice(0, 2000);
   if (updates.status !== undefined) cleanUpdates.status = updates.status;
   if (updates.trend !== undefined) cleanUpdates.trend = updates.trend;
@@ -538,4 +555,284 @@ export async function removeLesson(
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+export async function fetchMyStudentProfiles(): Promise<StudentRecord[]> {
+  requireUid();
+  const email = auth.currentUser?.email?.trim().toLowerCase();
+  if (!email) return [];
+  const path = 'students';
+  try {
+    const q = query(collection(db, path), where('emailLower', '==', email), limit(20));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => mapStudentDoc(d.id, d.data(), String(d.data().ownerId ?? '')));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchSharedLessonsForStudent(
+  studentId: string,
+): Promise<LessonNoteRecord[]> {
+  const uid = requireUid();
+  const path = `students/${studentId}/lessons`;
+  try {
+    const q = query(
+      collection(db, path),
+      where('status', 'in', ['confirmed', 'sent']),
+      limit(100),
+    );
+    const snap = await getDocs(q);
+    const total = snap.docs.length;
+    return snap.docs
+      .map((d, idx) =>
+        mapLessonDoc(d.id, d.data(), studentId, uid, Math.max(1, total - idx)),
+      )
+      .sort((a, b) => {
+        if (a.isoDate && b.isoDate && a.isoDate !== b.isoDate) {
+          return b.isoDate.localeCompare(a.isoDate);
+        }
+        return b.lessonNumber - a.lessonNumber;
+      });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveStudentSuggestion(
+  studentId: string,
+  suggestion: string,
+): Promise<string> {
+  requireUid();
+  const path = `students/${studentId}`;
+  const updatedLabel = new Date().toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  try {
+    await updateDoc(doc(db, 'students', studentId), {
+      studentSuggestion: suggestion.trim().slice(0, 1000),
+      studentSuggestionUpdatedAt: updatedLabel,
+      updatedAt: serverTimestamp(),
+    });
+    return updatedLabel;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+function sanitizeLessonsForPortal(lessons: LessonNoteRecord[]) {
+  return lessons
+    .filter((l) => l.status === 'confirmed' || l.status === 'sent')
+    .slice(0, 100)
+    .map((l) => ({
+      id: l.id,
+      ownerId: '',
+      studentId: l.studentId,
+      lessonNumber: l.lessonNumber,
+      status: l.status,
+      title: l.title,
+      date: l.date,
+      isoDate: l.isoDate,
+      sourceType: l.sourceType,
+      observedLevel: '',
+      lessonEndedAt: '',
+      speakingTimePercent: l.speakingTimePercent,
+      lessonLength: l.lessonLength,
+      newWordsCount: l.newWordsCount,
+      vocabulary: l.vocabulary,
+      grammar: l.grammar,
+      pronunciation: l.pronunciation,
+      whatWentWell: l.whatWentWell,
+      areasToImprove: l.areasToImprove,
+      homework: l.homework,
+      tutorNote: l.tutorNote,
+      tutorTips: [],
+      tutorImprovements: [],
+      nextLessonSuggestions: [],
+    }));
+}
+
+export async function syncStudentPortalMirror(
+  student: StudentRecord,
+  lessons: LessonNoteRecord[],
+): Promise<string | null> {
+  const uid = requireUid();
+  if (!student.accessCodeHash) return null;
+  const path = `studentPortal/${student.accessCodeHash}`;
+  let latestSuggestion = student.studentSuggestion || '';
+  let latestSuggestionAt = student.studentSuggestionUpdatedAt || '';
+
+  // Preserve any newer suggestion submitted directly via access code portal
+  try {
+    const existingSnap = await getDoc(doc(db, 'studentPortal', student.accessCodeHash));
+    if (existingSnap.exists()) {
+      const existingData = existingSnap.data();
+      if (
+        typeof existingData.studentSuggestion === 'string' &&
+        existingData.studentSuggestion.trim() &&
+        existingData.studentSuggestion !== latestSuggestion
+      ) {
+        latestSuggestion = existingData.studentSuggestion;
+        latestSuggestionAt = String(existingData.studentSuggestionUpdatedAt ?? '');
+      }
+    }
+  } catch {
+    // ignore read error if creating fresh
+  }
+
+  try {
+    await setDoc(doc(db, 'studentPortal', student.accessCodeHash), {
+      ownerId: uid,
+      studentId: student.id,
+      name: student.name.slice(0, 80),
+      level: student.level.slice(0, 40),
+      goals: student.goals.slice(0, 500),
+      englishVariant: student.englishVariant,
+      trend: student.trend,
+      vocabBankCount: student.vocabBankCount,
+      lessonCount: student.lessonCount,
+      lastSpeakingTime: student.lastSpeakingTime,
+      focusItems: student.focusItems.slice(0, 30),
+      lessons: sanitizeLessonsForPortal(lessons),
+      studentSuggestion: latestSuggestion.slice(0, 1000),
+      studentSuggestionUpdatedAt: latestSuggestionAt.slice(0, 40),
+      updatedAt: serverTimestamp(),
+    });
+    return latestSuggestion !== student.studentSuggestion ? latestSuggestion : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function generateStudentAccessCode(
+  student: StudentRecord,
+  lessons: LessonNoteRecord[],
+): Promise<{ plainCode: string; codeHash: string; codeHint: string }> {
+  requireUid();
+  const plainCode = generateAccessCode();
+  const codeHash = await hashAccessCode(plainCode);
+  const codeHint = makeAccessCodeHint(plainCode);
+
+  // Remove old portal mirror if resetting code
+  if (student.accessCodeHash && student.accessCodeHash !== codeHash) {
+    try {
+      await deleteDoc(doc(db, 'studentPortal', student.accessCodeHash));
+    } catch {
+      // ignore missing old doc
+    }
+  }
+
+  await updateDoc(doc(db, 'students', student.id), {
+    accessCodeHash: codeHash,
+    accessCodeHint: codeHint,
+    updatedAt: serverTimestamp(),
+  });
+
+  await syncStudentPortalMirror(
+    { ...student, accessCodeHash: codeHash, accessCodeHint: codeHint },
+    lessons,
+  );
+
+  return { plainCode, codeHash, codeHint };
+}
+
+export async function revokeStudentAccessCode(student: StudentRecord): Promise<void> {
+  requireUid();
+  if (student.accessCodeHash) {
+    try {
+      await deleteDoc(doc(db, 'studentPortal', student.accessCodeHash));
+    } catch {
+      // ignore missing doc
+    }
+  }
+  await updateDoc(doc(db, 'students', student.id), {
+    accessCodeHash: '',
+    accessCodeHint: '',
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function fetchPortalSuggestionIfAny(
+  codeHash: string,
+): Promise<{ suggestion: string; updatedAt: string } | null> {
+  if (!codeHash) return null;
+  try {
+    const snap = await getDoc(doc(db, 'studentPortal', codeHash));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    const suggestion = String(data.studentSuggestion ?? '').trim();
+    if (!suggestion) return null;
+    return {
+      suggestion,
+      updatedAt: String(data.studentSuggestionUpdatedAt ?? ''),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchPortalByAccessCode(
+  plainCode: string,
+): Promise<{ student: StudentRecord; lessons: LessonNoteRecord[]; codeHash: string } | null> {
+  const codeHash = await hashAccessCode(plainCode);
+  const snap = await getDoc(doc(db, 'studentPortal', codeHash));
+  if (!snap.exists()) return null;
+  const data = snap.data();
+  const student: StudentRecord = {
+    id: String(data.studentId ?? ''),
+    ownerId: '',
+    name: String(data.name ?? 'Student'),
+    level: String(data.level ?? ''),
+    goals: String(data.goals ?? ''),
+    learningLanguage: 'English',
+    nativeLanguage: '',
+    englishVariant:
+      String(data.englishVariant ?? 'British English') === 'American English'
+        ? 'American English'
+        : 'British English',
+    hourlyRate: '',
+    email: '',
+    emailLower: '',
+    accessCodeHash: '',
+    accessCodeHint: '',
+    studentSuggestion: String(data.studentSuggestion ?? ''),
+    studentSuggestionUpdatedAt: String(data.studentSuggestionUpdatedAt ?? ''),
+    notes: '',
+    status: 'active',
+    trend:
+      data.trend === 'Holding steady' || data.trend === 'Needs focus'
+        ? data.trend
+        : 'Progressing',
+    vocabBankCount: Number(data.vocabBankCount ?? 0),
+    focusItems: normalizeFocusItems(data.focusItems, []),
+    recurringMistakes: [],
+    lessonCount: Number(data.lessonCount ?? 0),
+    lastSpeakingTime: Number(data.lastSpeakingTime ?? 0),
+    lastLessonDate: '',
+  };
+  const lessons = Array.isArray(data.lessons)
+    ? (data.lessons as Record<string, unknown>[]).map((l, idx) =>
+        mapLessonDoc(String(l.id ?? idx), l, student.id, '', idx + 1),
+      )
+    : [];
+  return { student, lessons, codeHash };
+}
+
+export async function savePortalSuggestionByCode(
+  codeHash: string,
+  suggestion: string,
+): Promise<string> {
+  const updatedLabel = new Date().toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  await updateDoc(doc(db, 'studentPortal', codeHash), {
+    studentSuggestion: suggestion.trim().slice(0, 1000),
+    studentSuggestionUpdatedAt: updatedLabel,
+    updatedAt: serverTimestamp(),
+  });
+  return updatedLabel;
 }

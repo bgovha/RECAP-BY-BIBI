@@ -3,8 +3,10 @@ import {
   ArrowLeft,
   Check,
   ChevronRight,
+  Copy,
   Download,
   FileAudio,
+  KeyRound,
   Pencil,
   Plus,
   Radio,
@@ -47,6 +49,8 @@ interface StudentProfileViewProps {
   onDeleteStudent: () => Promise<void>;
   onRenameLesson: (lessonId: string, newTitle: string) => Promise<void>;
   onDownloadMonthlyReport: (monthKey: string, monthLabel: string, filtered: LessonNoteRecord[]) => void;
+  onGenerateAccessCode: () => Promise<string>;
+  onRevokeAccessCode: () => Promise<void>;
 }
 
 const STATUS_META: Record<LessonStatus, { label: string; className: string }> = {
@@ -89,6 +93,8 @@ export function StudentProfileView({
   onDeleteStudent,
   onRenameLesson,
   onDownloadMonthlyReport,
+  onGenerateAccessCode,
+  onRevokeAccessCode,
 }: StudentProfileViewProps) {
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [editName, setEditName] = useState(student.name);
@@ -105,6 +111,9 @@ export function StudentProfileView({
   const [savingNotes, setSavingNotes] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
+  const [generatedCode, setGeneratedCode] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [busyCode, setBusyCode] = useState(false);
 
   const openItems = useMemo(
     () => student.focusItems.filter((i) => i.status === 'open'),
@@ -433,7 +442,7 @@ export function StudentProfileView({
             <div className="pt-4 border-t border-hairline space-y-1.5">
               <div className="flex items-center justify-between">
                 <label htmlFor="profile-email" className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle">
-                  Email
+                  Email (Student Portal login)
                 </label>
                 {savingEmail && <span className="text-[10.5px] text-ink-subtle">Saving…</span>}
               </div>
@@ -443,12 +452,98 @@ export function StudentProfileView({
                 value={emailDraft}
                 onChange={(e) => setEmailDraft(e.target.value)}
                 onBlur={handleSaveEmail}
-                placeholder="Where lesson PDFs are sent"
+                placeholder="Student Google email to view progress & PDFs"
                 className="w-full px-3 py-2 text-xs rounded-lg border border-hairline bg-desk/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-mist-line"
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="pt-4 border-t border-hairline space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle">
+                  <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Private Access Code</span>
+                </span>
+                {student.accessCodeHint && (
+                  <span className="text-[10.5px] font-semibold text-[#23633c] bg-[#e8f4ec] px-2 py-0.5 rounded-full">
+                    Active
+                  </span>
+                )}
+              </div>
+
+              <p className="text-[11px] leading-relaxed text-ink-subtle">
+                For students who don’t want to share an email. Gives view-only access to their progress, PDFs, and next-lesson suggestion box.
+              </p>
+
+              {generatedCode && (
+                <div className="rounded-lg bg-cream border border-[#ecd99b] px-3 py-2.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-[#7a5a10]">
+                      Copy &amp; send to {student.name}
+                    </p>
+                    <p className="font-mono text-sm font-bold text-ink tracking-wider mt-0.5">
+                      {generatedCode}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(generatedCode);
+                      setCopiedCode(true);
+                      window.setTimeout(() => setCopiedCode(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-white border border-hairline text-[11px] font-semibold text-ink hover:bg-desk cursor-pointer shrink-0"
+                  >
+                    <Copy className="w-3 h-3" aria-hidden="true" />
+                    <span>{copiedCode ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+              )}
+
+              {!generatedCode && student.accessCodeHint && (
+                <p className="font-mono text-xs text-ink-muted bg-desk/70 border border-hairline rounded-lg px-3 py-1.5">
+                  {student.accessCodeHint}
+                </p>
+              )}
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busyCode}
+                  onClick={async () => {
+                    setBusyCode(true);
+                    try {
+                      const code = await onGenerateAccessCode();
+                      setGeneratedCode(code);
+                    } finally {
+                      setBusyCode(false);
+                    }
+                  }}
+                  className="flex-1 py-1.5 px-3 rounded-lg border border-hairline bg-white hover:bg-desk text-[11.5px] font-semibold text-ink cursor-pointer disabled:opacity-60"
+                >
+                  {student.accessCodeHint ? 'Reset code' : 'Generate code'}
+                </button>
+                {student.accessCodeHint && (
+                  <button
+                    type="button"
+                    disabled={busyCode}
+                    onClick={async () => {
+                      setBusyCode(true);
+                      try {
+                        await onRevokeAccessCode();
+                        setGeneratedCode(null);
+                      } finally {
+                        setBusyCode(false);
+                      }
+                    }}
+                    className="py-1.5 px-3 rounded-lg border border-[#efc9c5] text-[11.5px] font-semibold text-[#8f2d24] hover:bg-[#fdf2f1] cursor-pointer disabled:opacity-60"
+                  >
+                    Revoke
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-hairline space-y-1.5">
               <div className="flex items-center justify-between">
                 <label htmlFor="profile-notes" className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle">
                   Notes
@@ -511,6 +606,22 @@ export function StudentProfileView({
                       `Upload ${student.name}’s first lesson audio or transcript to unlock tailored next-lesson recommendations.`}
                 </p>
               </div>
+
+              {student.studentSuggestion && (
+                <div className="rounded-xl bg-white border border-[#ecd99b] px-4 py-3">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#7a5a10]">
+                      Requested by {student.name}
+                    </p>
+                    {student.studentSuggestionUpdatedAt && (
+                      <span className="text-[10.5px] text-ink-subtle">
+                        {student.studentSuggestionUpdatedAt}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-ink leading-relaxed">{student.studentSuggestion}</p>
+                </div>
+              )}
 
               {warmupWords.length > 0 && (
                 <div className="rounded-xl bg-white/80 border border-mist-line px-4 py-3">

@@ -19,11 +19,20 @@ import {
   createStudent,
   fetchAllLessons,
   fetchLessonsForStudent,
+  fetchMyStudentProfiles,
+  fetchPortalByAccessCode,
+  fetchPortalSuggestionIfAny,
+  fetchSharedLessonsForStudent,
   fetchStudents,
+  generateStudentAccessCode,
   removeLesson,
   removeStudent,
   renameLesson,
+  revokeStudentAccessCode,
   saveLessonForStudent,
+  savePortalSuggestionByCode,
+  saveStudentSuggestion,
+  syncStudentPortalMirror,
   updateLessonStatus,
   updateStudentProfile,
 } from './lib/workspaceDb';
@@ -34,6 +43,7 @@ import { AddStudentModal } from './components/AddStudentModal';
 import { NewLessonModal } from './components/NewLessonModal';
 import { RecordLessonModal } from './components/RecordLessonModal';
 import { StudentProfileView } from './components/StudentProfileView';
+import { StudentPortalView } from './components/StudentPortalView';
 import { LessonsDashboardView } from './components/LessonsDashboardView';
 import { LessonDocumentView } from './components/LessonDocumentView';
 import type {
@@ -71,6 +81,14 @@ export default function App() {
   const [showNewLesson, setShowNewLesson] = useState(false);
   const [showRecordLesson, setShowRecordLesson] = useState(false);
   const [newLessonTargetStudentId, setNewLessonTargetStudentId] = useState<string | null>(null);
+
+  const [portalStudent, setPortalStudent] = useState<StudentRecord | null>(null);
+  const [portalLessons, setPortalLessons] = useState<LessonNoteRecord[]>([]);
+  const [portalCodeHash, setPortalCodeHash] = useState<string | null>(null);
+  const [accessCodeInput, setAccessCodeInput] = useState('');
+  const [accessCodeLoading, setAccessCodeLoading] = useState(false);
+  const [loadingPortal, setLoadingPortal] = useState(false);
+  const [roleChecked, setRoleChecked] = useState(false);
 
   const tutorName = useMemo(() => {
     if (!user?.displayName) return 'Brenda';
@@ -124,12 +142,40 @@ export default function App() {
       setStudentLessons([]);
       setAllLessons([]);
       setSelectedLesson(null);
+      setPortalStudent(null);
+      setPortalLessons([]);
+      setRoleChecked(false);
       return;
     }
     void (async () => {
+      setRoleChecked(false);
       const list = await loadStudents();
       if (list.length > 0) {
+        setPortalStudent(null);
+        setRoleChecked(true);
         void loadAllLessons(list);
+        return;
+      }
+      // If user has no owned tutor students, check if their Google email matches a student profile
+      try {
+        const matches = await fetchMyStudentProfiles();
+        if (matches.length > 0) {
+          const matched = matches[0];
+          setPortalStudent(matched);
+          setLoadingPortal(true);
+          try {
+            const shared = await fetchSharedLessonsForStudent(matched.id);
+            setPortalLessons(shared);
+          } finally {
+            setLoadingPortal(false);
+          }
+        } else {
+          setPortalStudent(null);
+        }
+      } catch {
+        setPortalStudent(null);
+      } finally {
+        setRoleChecked(true);
       }
     })();
   }, [authReady, user, loadStudents, loadAllLessons]);
@@ -146,6 +192,28 @@ export default function App() {
         const list = await fetchLessonsForStudent(selectedStudentId);
         if (!active) return;
         setStudentLessons(list);
+
+        const target = students.find((s) => s.id === selectedStudentId);
+        if (target?.accessCodeHash) {
+          const portalSuggestion = await fetchPortalSuggestionIfAny(target.accessCodeHash);
+          if (!active || !portalSuggestion) return;
+          if (
+            portalSuggestion.suggestion !== target.studentSuggestion ||
+            portalSuggestion.updatedAt !== target.studentSuggestionUpdatedAt
+          ) {
+            setStudents((prev) =>
+              prev.map((s) =>
+                s.id === selectedStudentId
+                  ? {
+                      ...s,
+                      studentSuggestion: portalSuggestion.suggestion,
+                      studentSuggestionUpdatedAt: portalSuggestion.updatedAt,
+                    }
+                  : s,
+              ),
+            );
+          }
+        }
       } catch (err) {
         if (!active) return;
         setErrorBanner(err instanceof Error ? err.message : 'Failed to load lessons.');
@@ -296,9 +364,13 @@ export default function App() {
       ...prev,
     ]);
     setSelectedStudentId(updatedStudent.id);
-    setStudentLessons((prev) => [lesson, ...prev]);
+    const nextStudentLessons = [lesson, ...studentLessons];
+    setStudentLessons(nextStudentLessons);
     setLessonOrigin(activeSection === 'lessons' ? 'lessons' : 'student');
     setSelectedLesson(lesson);
+    if (updatedStudent.accessCodeHash) {
+      void syncStudentPortalMirror(updatedStudent, nextStudentLessons);
+    }
   };
 
   const handleLessonSaved = async (analyzed: AnalyzedLessonResponse) => {
@@ -326,21 +398,22 @@ export default function App() {
     setErrorBanner(null);
     try {
       await updateStudentProfile(selectedStudent.id, updates);
+      const nextFocus = updates.focusItems ?? selectedStudent.focusItems;
+      const updatedObj: StudentRecord = {
+        ...selectedStudent,
+        ...updates,
+        focusItems: nextFocus,
+        recurringMistakes: nextFocus
+          .filter((i) => i.status === 'open')
+          .map((i) => i.text)
+          .slice(0, 15),
+      };
       setStudents((prev) =>
-        prev.map((s) => {
-          if (s.id !== selectedStudent.id) return s;
-          const nextFocus = updates.focusItems ?? s.focusItems;
-          return {
-            ...s,
-            ...updates,
-            focusItems: nextFocus,
-            recurringMistakes: nextFocus
-              .filter((i) => i.status === 'open')
-              .map((i) => i.text)
-              .slice(0, 15),
-          };
-        }),
+        prev.map((s) => (s.id === selectedStudent.id ? updatedObj : s)),
       );
+      if (updatedObj.accessCodeHash) {
+        void syncStudentPortalMirror(updatedObj, studentLessons);
+      }
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Could not update student profile.');
     }
@@ -364,13 +437,21 @@ export default function App() {
     setErrorBanner(null);
     try {
       await updateLessonStatus(lesson.studentId, lesson.id, status);
-      setStudentLessons((prev) =>
-        prev.map((l) => (l.id === lesson.id ? { ...l, status } : l)),
+      const nextStudentLessons = studentLessons.map((l) =>
+        l.id === lesson.id ? { ...l, status } : l,
       );
+      setStudentLessons(nextStudentLessons);
       setAllLessons((prev) =>
         prev.map((l) => (l.id === lesson.id ? { ...l, status } : l)),
       );
       setSelectedLesson((prev) => (prev && prev.id === lesson.id ? { ...prev, status } : prev));
+      const ownerStudent = students.find((s) => s.id === lesson.studentId);
+      if (ownerStudent?.accessCodeHash) {
+        const latestForStudent = allLessons
+          .filter((l) => l.studentId === lesson.studentId)
+          .map((l) => (l.id === lesson.id ? { ...l, status } : l));
+        void syncStudentPortalMirror(ownerStudent, latestForStudent);
+      }
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Could not update lesson status.');
     }
@@ -421,7 +502,61 @@ export default function App() {
     );
   }
 
+  if (portalStudent && portalCodeHash) {
+    return (
+      <StudentPortalView
+        student={portalStudent}
+        lessons={portalLessons}
+        isLoadingLessons={loadingPortal}
+        userEmail="Access code login"
+        onSaveSuggestion={async (suggestion) => {
+          const updatedAt = await savePortalSuggestionByCode(portalCodeHash, suggestion);
+          setPortalStudent((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  studentSuggestion: suggestion.trim().slice(0, 1000),
+                  studentSuggestionUpdatedAt: updatedAt,
+                }
+              : prev,
+          );
+        }}
+        onSignOut={() => {
+          setPortalStudent(null);
+          setPortalLessons([]);
+          setPortalCodeHash(null);
+          setAccessCodeInput('');
+        }}
+      />
+    );
+  }
+
   if (!user) {
+    const handleAccessCodeLogin = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setErrorBanner(null);
+      const clean = accessCodeInput.trim();
+      if (!clean) {
+        setErrorBanner('Please enter the access code your tutor sent you.');
+        return;
+      }
+      setAccessCodeLoading(true);
+      try {
+        const result = await fetchPortalByAccessCode(clean);
+        if (!result) {
+          setErrorBanner('That access code was not found or has been revoked. Please check with your tutor.');
+          return;
+        }
+        setPortalStudent(result.student);
+        setPortalLessons(result.lessons);
+        setPortalCodeHash(result.codeHash);
+      } catch {
+        setErrorBanner('Could not verify access code right now. Please try again.');
+      } finally {
+        setAccessCodeLoading(false);
+      }
+    };
+
     return (
       <div className="min-h-screen bg-desk flex items-center justify-center p-6">
         <div className="w-full max-w-md bg-white border border-hairline rounded-2xl p-8 sm:p-10 shadow-sm text-center">
@@ -435,7 +570,7 @@ export default function App() {
             Tutor Workspace
           </h1>
           <p className="mt-3 text-sm leading-relaxed text-ink-muted">
-            Upload Preply audio recordings or lesson transcripts to generate Recap by Bibi student PDFs, track recurring mistakes over time, and get private coaching for every lesson.
+            Tutors manage lessons, live recordings, and coaching. Students can sign in with their email or private access code to view progress and download PDFs.
           </p>
 
           {errorBanner && (
@@ -447,16 +582,80 @@ export default function App() {
           <button
             type="button"
             onClick={handleSignIn}
-            className="mt-7 w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 rounded-lg bg-ink text-white text-sm font-semibold hover:bg-[#3f342c] transition-colors cursor-pointer"
+            className="mt-6 w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 rounded-lg bg-ink text-white text-sm font-semibold hover:bg-[#3f342c] transition-colors cursor-pointer"
           >
             <span>Sign in with Google</span>
           </button>
 
-          <p className="mt-4 text-xs text-ink-subtle">
+          <div className="my-5 flex items-center gap-3 text-[11px] text-ink-subtle uppercase tracking-[0.08em]">
+            <div className="flex-1 h-px bg-hairline" />
+            <span>or student code</span>
+            <div className="flex-1 h-px bg-hairline" />
+          </div>
+
+          <form onSubmit={handleAccessCodeLogin} className="space-y-2.5 text-left">
+            <label htmlFor="access-code" className="block text-xs font-semibold text-ink">
+              Student access code (no email needed)
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="access-code"
+                type="text"
+                value={accessCodeInput}
+                onChange={(e) => setAccessCodeInput(e.target.value.toUpperCase())}
+                placeholder="RB-XXXX-XXXX"
+                className="flex-1 px-3.5 py-2.5 text-sm font-mono tracking-wider rounded-lg border border-hairline focus:outline-none focus:ring-2 focus:ring-mist-line"
+              />
+              <button
+                type="submit"
+                disabled={accessCodeLoading}
+                className="px-4 py-2.5 rounded-lg border border-mist-line bg-mist text-[#2d587a] text-xs font-semibold hover:bg-[#dce8f2] cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                {accessCodeLoading ? 'Checking…' : 'Open'}
+              </button>
+            </div>
+          </form>
+
+          <p className="mt-5 text-xs text-ink-subtle">
             Your students and lesson notes are saved privately to your account.
           </p>
         </div>
       </div>
+    );
+  }
+
+  if (!roleChecked) {
+    return (
+      <div className="min-h-screen bg-desk flex items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-3 text-ink-muted">
+          <RecapLogo className="w-14 h-14" />
+          <p className="text-sm font-medium">Loading your workspace…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (portalStudent) {
+    return (
+      <StudentPortalView
+        student={portalStudent}
+        lessons={portalLessons}
+        isLoadingLessons={loadingPortal}
+        userEmail={user.email ?? ''}
+        onSaveSuggestion={async (suggestion) => {
+          const updatedAt = await saveStudentSuggestion(portalStudent.id, suggestion);
+          setPortalStudent((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  studentSuggestion: suggestion.trim().slice(0, 1000),
+                  studentSuggestionUpdatedAt: updatedAt,
+                }
+              : prev,
+          );
+        }}
+        onSignOut={handleSignOut}
+      />
     );
   }
 
@@ -618,6 +817,30 @@ export default function App() {
             onDownloadMonthlyReport={(_key, monthLabel, filtered) =>
               generateMonthlyReportPdf(selectedStudent, filtered, monthLabel, tutorName)
             }
+            onGenerateAccessCode={async () => {
+              const { plainCode, codeHash, codeHint } = await generateStudentAccessCode(
+                selectedStudent,
+                studentLessons,
+              );
+              setStudents((prev) =>
+                prev.map((s) =>
+                  s.id === selectedStudent.id
+                    ? { ...s, accessCodeHash: codeHash, accessCodeHint: codeHint }
+                    : s,
+                ),
+              );
+              return plainCode;
+            }}
+            onRevokeAccessCode={async () => {
+              await revokeStudentAccessCode(selectedStudent);
+              setStudents((prev) =>
+                prev.map((s) =>
+                  s.id === selectedStudent.id
+                    ? { ...s, accessCodeHash: '', accessCodeHint: '' }
+                    : s,
+                ),
+              );
+            }}
           />
         ) : (
           /* Students Directory View */
