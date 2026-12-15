@@ -9,6 +9,7 @@ import {
   BookOpen,
   LogOut,
   Plus,
+  Radio,
   Search,
   UserPlus,
   Users,
@@ -31,6 +32,7 @@ import { generateMonthlyReportPdf } from './utils/generateLessonPdf';
 import { RecapLogo } from './components/RecapLogo';
 import { AddStudentModal } from './components/AddStudentModal';
 import { NewLessonModal } from './components/NewLessonModal';
+import { RecordLessonModal } from './components/RecordLessonModal';
 import { StudentProfileView } from './components/StudentProfileView';
 import { LessonsDashboardView } from './components/LessonsDashboardView';
 import { LessonDocumentView } from './components/LessonDocumentView';
@@ -67,6 +69,7 @@ export default function App() {
 
   const [showAddStudent, setShowAddStudent] = useState(false);
   const [showNewLesson, setShowNewLesson] = useState(false);
+  const [showRecordLesson, setShowRecordLesson] = useState(false);
   const [newLessonTargetStudentId, setNewLessonTargetStudentId] = useState<string | null>(null);
 
   const tutorName = useMemo(() => {
@@ -194,6 +197,15 @@ export default function App() {
     setShowNewLesson(true);
   };
 
+  const handleOpenRecordLesson = (studentId?: string) => {
+    if (students.length === 0) {
+      setShowAddStudent(true);
+      return;
+    }
+    setNewLessonTargetStudentId(studentId || selectedStudentId || students[0].id);
+    setShowRecordLesson(true);
+  };
+
   const handleSignIn = async () => {
     setErrorBanner(null);
     try {
@@ -271,9 +283,10 @@ export default function App() {
     }
   };
 
-  const handleLessonSaved = async (analyzed: AnalyzedLessonResponse) => {
-    const target = newLessonTargetStudent;
-    if (!target) return;
+  const handleLessonSavedForStudent = async (
+    target: StudentRecord,
+    analyzed: AnalyzedLessonResponse,
+  ) => {
     const { lesson, updatedStudent } = await saveLessonForStudent(target, analyzed);
     setStudents((prev) =>
       prev.map((s) => (s.id === updatedStudent.id ? updatedStudent : s)),
@@ -286,6 +299,12 @@ export default function App() {
     setStudentLessons((prev) => [lesson, ...prev]);
     setLessonOrigin(activeSection === 'lessons' ? 'lessons' : 'student');
     setSelectedLesson(lesson);
+  };
+
+  const handleLessonSaved = async (analyzed: AnalyzedLessonResponse) => {
+    const target = newLessonTargetStudent;
+    if (!target) return;
+    await handleLessonSavedForStudent(target, analyzed);
   };
 
   const handleUpdateStudentProfile = async (
@@ -499,7 +518,16 @@ export default function App() {
           </button>
         </nav>
 
-        <div className="p-3 border-t border-hairline space-y-3">
+        <div className="p-3 border-t border-hairline space-y-2.5">
+          <button
+            type="button"
+            onClick={() => handleOpenRecordLesson()}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-[#efc9c5] bg-[#fdf2f1] text-[#b5372a] text-xs font-semibold hover:bg-[#fae4e2] transition-colors cursor-pointer"
+          >
+            <Radio className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Record Lesson</span>
+          </button>
+
           <button
             type="button"
             onClick={() => handleOpenNewLesson()}
@@ -576,6 +604,7 @@ export default function App() {
             isLoadingLessons={loadingStudentLessons}
             onBack={() => setSelectedStudentId(null)}
             onNewLesson={() => handleOpenNewLesson(selectedStudent.id)}
+            onRecordLesson={() => handleOpenRecordLesson(selectedStudent.id)}
             onAddStudent={() => setShowAddStudent(true)}
             onSelectLesson={(lesson) => {
               setLessonOrigin('student');
@@ -736,6 +765,17 @@ export default function App() {
           tutorName={tutorName}
           onClose={() => setShowNewLesson(false)}
           onSaved={handleLessonSaved}
+        />
+      )}
+
+      {showRecordLesson && students.length > 0 && (
+        <RecordLessonModal
+          students={students}
+          initialStudentId={newLessonTargetStudentId || selectedStudentId || students[0].id}
+          allLessons={allLessons}
+          tutorName={tutorName}
+          onClose={() => setShowRecordLesson(false)}
+          onSaved={handleLessonSavedForStudent}
         />
       )}
     </div>

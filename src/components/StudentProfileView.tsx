@@ -7,6 +7,7 @@ import {
   FileAudio,
   Pencil,
   Plus,
+  Radio,
   Sparkles,
   Trash2,
   UserPlus,
@@ -25,6 +26,7 @@ interface StudentProfileViewProps {
   isLoadingLessons: boolean;
   onBack: () => void;
   onNewLesson: () => void;
+  onRecordLesson: () => void;
   onAddStudent: () => void;
   onSelectLesson: (lesson: LessonNoteRecord) => void;
   onUpdateProfile: (
@@ -80,6 +82,7 @@ export function StudentProfileView({
   isLoadingLessons,
   onBack,
   onNewLesson,
+  onRecordLesson,
   onAddStudent,
   onSelectLesson,
   onUpdateProfile,
@@ -254,7 +257,15 @@ export function StudentProfileView({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onRecordLesson}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-[#efc9c5] bg-[#fdf2f1] text-[#b5372a] text-xs font-semibold hover:bg-[#fae4e2] transition-colors cursor-pointer"
+            >
+              <Radio className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Record Lesson</span>
+            </button>
             <button
               type="button"
               onClick={onNewLesson}
