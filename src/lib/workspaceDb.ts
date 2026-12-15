@@ -688,7 +688,6 @@ export async function syncStudentPortalMirror(
       studentId: student.id,
       name: student.name.slice(0, 80),
       level: student.level.slice(0, 40),
-      goals: student.goals.slice(0, 500),
       englishVariant: student.englishVariant,
       trend: student.trend,
       vocabBankCount: student.vocabBankCount,
@@ -785,7 +784,7 @@ export async function fetchPortalByAccessCode(
     ownerId: '',
     name: String(data.name ?? 'Student'),
     level: String(data.level ?? ''),
-    goals: String(data.goals ?? ''),
+    goals: '',
     learningLanguage: 'English',
     nativeLanguage: '',
     englishVariant:

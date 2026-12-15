@@ -298,9 +298,6 @@ export function StudentPortalView({
                       {student.trend}
                     </span>
                   </div>
-                  {student.goals && (
-                    <p className="text-xs text-ink-subtle mt-1">Goal: {student.goals}</p>
-                  )}
                 </div>
               </div>
             </div>
