@@ -111,3 +111,52 @@ export interface AnalyzedLessonResponse {
   recurringMistakesUpdate: string[];
   stoppedComingUp: string[];
 }
+
+export type ForumCategory = 'connect' | 'materials' | 'question' | 'wins';
+export type ForumAuthorRole = 'student' | 'tutor';
+
+export interface ForumActor {
+  role: ForumAuthorRole;
+  studentId: string;
+  name: string;
+  badgeId?: string;
+}
+
+export interface ForumPostRecord {
+  id: string;
+  authorStudentId: string;
+  authorName: string;
+  authorRole: ForumAuthorRole;
+  category: ForumCategory;
+  title: string;
+  body: string;
+  resourceUrl: string;
+  resourceLabel: string;
+  commentCount: number;
+  createdAtMs: number;
+  createdAtLabel: string;
+}
+
+export interface ForumCommentRecord {
+  id: string;
+  postId: string;
+  authorStudentId: string;
+  authorName: string;
+  authorRole: ForumAuthorRole;
+  body: string;
+  createdAtMs: number;
+  createdAtLabel: string;
+}
+
+export interface ForumReportRecord {
+  id: string;
+  postId: string;
+  postTitle: string;
+  postAuthorName: string;
+  postExcerpt: string;
+  reason: string;
+  reporterStudentId: string;
+  reporterName: string;
+  createdAtMs: number;
+  createdAtLabel: string;
+}

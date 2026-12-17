@@ -223,5 +223,179 @@ service cloud.firestore {
         );
       allow delete: if isTutor() && isValidHash(codeHash) && existing().ownerId == request.auth.uid;
     }
+
+    function isValidForumMember(data) {
+      return data.ownerId is string && isValidId(data.ownerId)
+        && data.studentId is string && isValidId(data.studentId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResourceUrl(url) {
+      return url is string && (url.size() == 0 || (url.size() <= 500 && url.matches('^https?://.+')));
+    }
+
+    function isValidForumPost(data) {
+      return data.authorStudentId is string && isValidId(data.authorStudentId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.authorRole in ['student', 'tutor']
+        && (!('authorBadgeId' in data) || (data.authorBadgeId is string && data.authorBadgeId.size() <= 64))
+        && (!('lastActivityStudentId' in data) || (data.lastActivityStudentId is string && data.lastActivityStudentId.size() <= 128))
+        && (!('lastActivityBadgeId' in data) || (data.lastActivityBadgeId is string && data.lastActivityBadgeId.size() <= 64))
+        && data.category in ['connect', 'materials', 'question', 'wins']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 2500
+        && (!('resourceUrl' in data) || isValidResourceUrl(data.resourceUrl))
+        && (!('resourceLabel' in data) || (data.resourceLabel is string && data.resourceLabel.size() <= 100))
+        && data.status == 'published'
+        && data.commentCount is number && data.commentCount >= 0 && data.commentCount <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidForumComment(data, postId) {
+      return data.postId is string && isValidId(data.postId) && data.postId == postId
+        && data.authorStudentId is string && isValidId(data.authorStudentId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.authorRole in ['student', 'tutor']
+        && (!('authorBadgeId' in data) || (data.authorBadgeId is string && data.authorBadgeId.size() <= 64))
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 1200
+        && data.status == 'published'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidForumReport(data) {
+      return data.postId is string && isValidId(data.postId)
+        && data.postTitle is string && data.postTitle.size() >= 1 && data.postTitle.size() <= 140
+        && data.postAuthorName is string && data.postAuthorName.size() >= 1 && data.postAuthorName.size() <= 80
+        && (!('postExcerpt' in data) || (data.postExcerpt is string && data.postExcerpt.size() <= 300))
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 500
+        && data.reporterStudentId is string && isValidId(data.reporterStudentId)
+        && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 80
+        && (!('reporterBadgeId' in data) || (data.reporterBadgeId is string && data.reporterBadgeId.size() <= 64))
+        && data.status == 'open'
+        && data.createdAt is timestamp;
+    }
+
+    function canActAsVerifiedForumMember(data) {
+      return (isTutor() && data.authorRole == 'tutor' && data.authorStudentId == 'tutor')
+        || (isSignedIn()
+            && data.authorRole == 'student'
+            && isValidId(data.authorStudentId)
+            && exists(/databases/$(database)/documents/students/$(data.authorStudentId))
+            && isStudentEmailMatch(get(/databases/$(database)/documents/students/$(data.authorStudentId)).data)
+            && data.authorName == get(/databases/$(database)/documents/students/$(data.authorStudentId)).data.name)
+        || (data.authorRole == 'student'
+            && ('authorBadgeId' in data)
+            && isValidHash(data.authorBadgeId)
+            && exists(/databases/$(database)/documents/forumMembers/$(data.authorBadgeId))
+            && get(/databases/$(database)/documents/forumMembers/$(data.authorBadgeId)).data.active == true
+            && get(/databases/$(database)/documents/forumMembers/$(data.authorBadgeId)).data.studentId == data.authorStudentId
+            && get(/databases/$(database)/documents/forumMembers/$(data.authorBadgeId)).data.name == data.authorName);
+    }
+
+    function isEmailStudentAuthor(authorRole, authorStudentId) {
+      return isSignedIn()
+        && authorRole == 'student'
+        && isValidId(authorStudentId)
+        && exists(/databases/$(database)/documents/students/$(authorStudentId))
+        && isStudentEmailMatch(get(/databases/$(database)/documents/students/$(authorStudentId)).data);
+    }
+
+    // Non-enumerable active forum member lookup for access-code students
+    match /forumMembers/{badgeId} {
+      allow list: if false;
+      allow get: if isTutor() && isValidHash(badgeId) && existing().ownerId == request.auth.uid;
+      allow create, update: if isTutor()
+        && isValidHash(badgeId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().keys().hasAll(['ownerId', 'studentId', 'name', 'active', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'studentId', 'name', 'active', 'updatedAt'])
+        && isValidForumMember(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isTutor() && isValidHash(badgeId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Student Forum posts (zero PII; visible to students & tutor; tutor can moderate/delete any post)
+    match /forumPosts/{postId} {
+      allow list: if existing().status == 'published';
+      allow get: if isValidId(postId) && existing().status == 'published';
+      allow create: if isValidId(postId)
+        && isValidForumPost(incoming())
+        && incoming().keys().hasAll(['authorStudentId', 'authorName', 'authorRole', 'category', 'title', 'body', 'status', 'commentCount', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['authorStudentId', 'authorName', 'authorRole', 'authorBadgeId', 'lastActivityStudentId', 'lastActivityBadgeId', 'category', 'title', 'body', 'resourceUrl', 'resourceLabel', 'status', 'commentCount', 'createdAt', 'updatedAt'])
+        && incoming().commentCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && canActAsVerifiedForumMember(incoming());
+      allow update: if isValidId(postId)
+        && isValidForumPost(incoming())
+        && incoming().authorStudentId == existing().authorStudentId
+        && incoming().authorName == existing().authorName
+        && incoming().authorRole == existing().authorRole
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['commentCount', 'lastActivityStudentId', 'lastActivityBadgeId', 'updatedAt'])
+        && incoming().commentCount == existing().commentCount + 1
+        && (
+          isTutor()
+          || (isSignedIn()
+              && 'lastActivityStudentId' in incoming()
+              && isValidId(incoming().lastActivityStudentId)
+              && exists(/databases/$(database)/documents/students/$(incoming().lastActivityStudentId))
+              && isStudentEmailMatch(get(/databases/$(database)/documents/students/$(incoming().lastActivityStudentId)).data))
+          || ('lastActivityBadgeId' in incoming()
+              && isValidHash(incoming().lastActivityBadgeId)
+              && exists(/databases/$(database)/documents/forumMembers/$(incoming().lastActivityBadgeId))
+              && get(/databases/$(database)/documents/forumMembers/$(incoming().lastActivityBadgeId)).data.active == true)
+        );
+      allow delete: if isValidId(postId) && (
+        isTutor()
+        || isEmailStudentAuthor(existing().authorRole, existing().authorStudentId)
+      );
+
+      match /comments/{commentId} {
+        allow list: if existing().status == 'published';
+        allow get: if isValidId(postId) && isValidId(commentId) && existing().status == 'published';
+        allow create: if isValidId(postId)
+          && isValidId(commentId)
+          && isValidForumComment(incoming(), postId)
+          && incoming().keys().hasAll(['postId', 'authorStudentId', 'authorName', 'authorRole', 'body', 'status', 'createdAt'])
+          && incoming().keys().hasOnly(['postId', 'authorStudentId', 'authorName', 'authorRole', 'authorBadgeId', 'body', 'status', 'createdAt'])
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/forumPosts/$(postId))
+          && canActAsVerifiedForumMember(incoming());
+        allow update: if false;
+        allow delete: if isValidId(postId) && isValidId(commentId) && (
+          isTutor()
+          || isEmailStudentAuthor(existing().authorRole, existing().authorStudentId)
+        );
+      }
+    }
+
+    // Student-submitted post reports (write-only for verified students; read & delete ONLY by tutor)
+    match /forumReports/{reportId} {
+      allow list: if isTutor() && existing().status == 'open';
+      allow get: if isTutor() && isValidId(reportId);
+      allow create: if isValidId(reportId)
+        && isValidForumReport(incoming())
+        && incoming().keys().hasAll(['postId', 'postTitle', 'postAuthorName', 'reason', 'reporterStudentId', 'reporterName', 'status', 'createdAt'])
+        && incoming().keys().hasOnly(['postId', 'postTitle', 'postAuthorName', 'postExcerpt', 'reason', 'reporterStudentId', 'reporterName', 'reporterBadgeId', 'status', 'createdAt'])
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/forumPosts/$(incoming().postId))
+        && (
+          isTutor()
+          || isEmailStudentAuthor('student', incoming().reporterStudentId)
+          || ('reporterBadgeId' in incoming()
+              && isValidHash(incoming().reporterBadgeId)
+              && exists(/databases/$(database)/documents/forumMembers/$(incoming().reporterBadgeId))
+              && get(/databases/$(database)/documents/forumMembers/$(incoming().reporterBadgeId)).data.active == true
+              && get(/databases/$(database)/documents/forumMembers/$(incoming().reporterBadgeId)).data.studentId == incoming().reporterStudentId
+              && get(/databases/$(database)/documents/forumMembers/$(incoming().reporterBadgeId)).data.name == incoming().reporterName)
+        );
+      allow update: if false;
+      allow delete: if isTutor() && isValidId(reportId);
+    }
   }
 }

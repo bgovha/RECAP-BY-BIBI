@@ -296,6 +296,76 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "studentId", "name", "lessonCount", "lastSpeakingTime", "updatedAt"]
+    },
+    "ForumMember": {
+      "title": "ForumMember",
+      "description": "Access-code student membership token keyed by one-way SHA-256 of accessCodeHash so students can participate in the Student Forum without exposing their portal codeHash.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "studentId", "name", "active", "updatedAt"]
+    },
+    "ForumPost": {
+      "title": "ForumPost",
+      "description": "Community forum post created by a student or tutor for connecting, sharing study materials, and asking questions.",
+      "type": "object",
+      "properties": {
+        "authorStudentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorRole": { "type": "string", "enum": ["student", "tutor"] },
+        "authorBadgeId": { "type": "string", "maxLength": 64 },
+        "lastActivityStudentId": { "type": "string", "maxLength": 128 },
+        "lastActivityBadgeId": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "enum": ["connect", "materials", "question", "wins"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2500 },
+        "resourceUrl": { "type": "string", "maxLength": 500 },
+        "resourceLabel": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["published"] },
+        "commentCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorStudentId", "authorName", "authorRole", "category", "title", "body", "status", "commentCount", "createdAt", "updatedAt"]
+    },
+    "ForumComment": {
+      "title": "ForumComment",
+      "description": "Reply or comment on a Student Forum post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorStudentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorRole": { "type": "string", "enum": ["student", "tutor"] },
+        "authorBadgeId": { "type": "string", "maxLength": 64 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["published"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorStudentId", "authorName", "authorRole", "body", "status", "createdAt"]
+    },
+    "ForumReport": {
+      "title": "ForumReport",
+      "description": "Moderation report submitted by a student or tutor flagging an aggressive or inappropriate forum post (readable only by the tutor).",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "postTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "postAuthorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "postExcerpt": { "type": "string", "maxLength": 300 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "reporterStudentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "reporterBadgeId": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["open"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "postTitle", "postAuthorName", "reason", "reporterStudentId", "reporterName", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -310,6 +380,22 @@
     "/studentPortal/{codeHash}": {
       "schema": { "$ref": "#/entities/StudentPortal" },
       "description": "Capability-keyed sanitized student view for email-free access code login (no list allowed)."
+    },
+    "/forumMembers/{badgeId}": {
+      "schema": { "$ref": "#/entities/ForumMember" },
+      "description": "Non-enumerable active forum member lookup for access-code students."
+    },
+    "/forumPosts/{postId}": {
+      "schema": { "$ref": "#/entities/ForumPost" },
+      "description": "Shared Student Forum posts for connecting, study materials, and discussion."
+    },
+    "/forumPosts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ForumComment" },
+      "description": "Comments under each Student Forum post."
+    },
+    "/forumReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ForumReport" },
+      "description": "Student-submitted reports of aggressive or inappropriate forum posts (tutor-only read/delete)."
     }
   }
 }

@@ -27,3 +27,11 @@ export async function hashAccessCode(code: string): Promise<string> {
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
+
+export async function deriveForumBadgeId(codeHash: string): Promise<string> {
+  const data = new TextEncoder().encode(`forum-badge:${codeHash.trim().toLowerCase()}`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}

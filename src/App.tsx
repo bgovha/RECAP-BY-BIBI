@@ -8,6 +8,7 @@ import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebas
 import {
   BookOpen,
   LogOut,
+  MessageSquare,
   Plus,
   Radio,
   Search,
@@ -15,6 +16,8 @@ import {
   Users,
 } from 'lucide-react';
 import { auth, googleProvider } from './lib/firebase';
+import { deriveForumBadgeId } from './lib/accessCode';
+import { fetchOpenForumReports } from './lib/forumDb';
 import {
   createStudent,
   fetchAllLessons,
@@ -32,6 +35,7 @@ import {
   saveLessonForStudent,
   savePortalSuggestionByCode,
   saveStudentSuggestion,
+  syncForumMembersForTutor,
   syncStudentPortalMirror,
   updateLessonStatus,
   updateStudentProfile,
@@ -44,6 +48,7 @@ import { NewLessonModal } from './components/NewLessonModal';
 import { RecordLessonModal } from './components/RecordLessonModal';
 import { StudentProfileView } from './components/StudentProfileView';
 import { StudentPortalView } from './components/StudentPortalView';
+import { StudentForumView } from './components/StudentForumView';
 import { LessonsDashboardView } from './components/LessonsDashboardView';
 import { LessonDocumentView } from './components/LessonDocumentView';
 import type {
@@ -56,7 +61,7 @@ import type {
   StudentRecord,
 } from './types';
 
-type ActiveSection = 'students' | 'lessons';
+type ActiveSection = 'students' | 'lessons' | 'forum';
 const ALLOWED_TUTOR_EMAIL = 'brendagovha1@gmail.com';
 
 export default function App() {
@@ -86,6 +91,8 @@ export default function App() {
   const [portalStudent, setPortalStudent] = useState<StudentRecord | null>(null);
   const [portalLessons, setPortalLessons] = useState<LessonNoteRecord[]>([]);
   const [portalCodeHash, setPortalCodeHash] = useState<string | null>(null);
+  const [portalBadgeId, setPortalBadgeId] = useState<string | null>(null);
+  const [openForumReportsCount, setOpenForumReportsCount] = useState(0);
   const [accessCodeInput, setAccessCodeInput] = useState('');
   const [accessCodeLoading, setAccessCodeLoading] = useState(false);
   const [loadingPortal, setLoadingPortal] = useState(false);
@@ -157,7 +164,11 @@ export default function App() {
         setRoleChecked(true);
         if (list.length > 0) {
           void loadAllLessons(list);
+          void syncForumMembersForTutor(list);
         }
+        void fetchOpenForumReports()
+          .then((reports) => setOpenForumReportsCount(reports.length))
+          .catch(() => {});
         return;
       }
 
@@ -516,6 +527,8 @@ export default function App() {
         lessons={portalLessons}
         isLoadingLessons={loadingPortal}
         userEmail="Access code login"
+        forumBadgeId={portalBadgeId ?? undefined}
+        isEmailStudent={false}
         onSaveSuggestion={async (suggestion) => {
           const updatedAt = await savePortalSuggestionByCode(portalCodeHash, suggestion);
           setPortalStudent((prev) =>
@@ -532,6 +545,7 @@ export default function App() {
           setPortalStudent(null);
           setPortalLessons([]);
           setPortalCodeHash(null);
+          setPortalBadgeId(null);
           setAccessCodeInput('');
         }}
       />
@@ -554,9 +568,11 @@ export default function App() {
           setErrorBanner('That access code was not found or has been revoked. Please check with your tutor.');
           return;
         }
+        const badgeId = await deriveForumBadgeId(result.codeHash);
         setPortalStudent(result.student);
         setPortalLessons(result.lessons);
         setPortalCodeHash(result.codeHash);
+        setPortalBadgeId(badgeId);
       } catch {
         setErrorBanner('Could not verify access code right now. Please try again.');
       } finally {
@@ -649,6 +665,7 @@ export default function App() {
         lessons={portalLessons}
         isLoadingLessons={loadingPortal}
         userEmail={user.email ?? ''}
+        isEmailStudent={true}
         onSaveSuggestion={async (suggestion) => {
           const updatedAt = await saveStudentSuggestion(portalStudent.id, suggestion);
           setPortalStudent((prev) =>
@@ -683,9 +700,11 @@ export default function App() {
           setErrorBanner('That access code was not found or has been revoked. Please check with your tutor.');
           return;
         }
+        const badgeId = await deriveForumBadgeId(result.codeHash);
         setPortalStudent(result.student);
         setPortalLessons(result.lessons);
         setPortalCodeHash(result.codeHash);
+        setPortalBadgeId(badgeId);
       } catch {
         setErrorBanner('Could not verify access code right now. Please try again.');
       } finally {
@@ -807,6 +826,29 @@ export default function App() {
               <span className="text-[11px] text-ink-subtle tabular-nums">{allLessons.length}</span>
             )}
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveSection('forum');
+              setSelectedLesson(null);
+            }}
+            className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              activeSection === 'forum'
+                ? 'bg-mist text-ink'
+                : 'text-ink-muted hover:bg-desk hover:text-ink'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2.5">
+              <MessageSquare className="w-4 h-4" aria-hidden="true" />
+              <span>Student Forum</span>
+            </span>
+            {openForumReportsCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-[#fdf2f1] border border-[#efc9c5] text-[#b5372a] text-[10.5px] font-bold tabular-nums">
+                {openForumReportsCount}
+              </span>
+            )}
+          </button>
         </nav>
 
         <div className="p-3 border-t border-hairline space-y-2.5">
@@ -887,6 +929,13 @@ export default function App() {
               setLessonOrigin('lessons');
               setSelectedLesson(lesson);
             }}
+          />
+        ) : activeSection === 'forum' ? (
+          <StudentForumView
+            actor={{ role: 'tutor', studentId: 'tutor', name: tutorName }}
+            isTutor={true}
+            canDeleteOwnEmailPosts={true}
+            onReportsCountChange={setOpenForumReportsCount}
           />
         ) : selectedStudent ? (
           <StudentProfileView

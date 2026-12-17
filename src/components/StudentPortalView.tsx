@@ -8,14 +8,17 @@ import {
   Volume2,
 } from 'lucide-react';
 import { RecapLogo } from './RecapLogo';
+import { StudentForumView } from './StudentForumView';
 import { generateLessonPdf, generateMonthlyReportPdf } from '../utils/generateLessonPdf';
-import type { LessonNoteRecord, StudentRecord } from '../types';
+import type { ForumActor, LessonNoteRecord, StudentRecord } from '../types';
 
 interface StudentPortalViewProps {
   student: StudentRecord;
   lessons: LessonNoteRecord[];
   isLoadingLessons: boolean;
   userEmail: string;
+  forumBadgeId?: string;
+  isEmailStudent?: boolean;
   onSaveSuggestion: (suggestion: string) => Promise<void>;
   onSignOut: () => void;
 }
@@ -44,15 +47,28 @@ export function StudentPortalView({
   lessons,
   isLoadingLessons,
   userEmail,
+  forumBadgeId,
+  isEmailStudent = false,
   onSaveSuggestion,
   onSignOut,
 }: StudentPortalViewProps) {
+  const [activeTab, setActiveTab] = useState<'progress' | 'forum'>('progress');
   const [selectedLesson, setSelectedLesson] = useState<LessonNoteRecord | null>(null);
   const [suggestionDraft, setSuggestionDraft] = useState(student.studentSuggestion || '');
   const [savingSuggestion, setSavingSuggestion] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [speakingWord, setSpeakingWord] = useState<string | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string>('');
+
+  const forumActor: ForumActor = useMemo(
+    () => ({
+      role: 'student',
+      studentId: student.id,
+      name: student.name,
+      badgeId: forumBadgeId,
+    }),
+    [student.id, student.name, forumBadgeId],
+  );
 
   const openItems = useMemo(
     () => student.focusItems.filter((i) => i.status === 'open'),
@@ -118,27 +134,50 @@ export function StudentPortalView({
   return (
     <div className="min-h-screen bg-desk text-ink flex flex-col">
       {/* Clean Student Top Bar */}
-      <header className="h-16 bg-white border-b border-hairline px-5 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-10">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <header className="h-16 bg-white border-b border-hairline px-5 sm:px-8 flex items-center justify-between gap-4 sm:gap-8 sticky top-0 z-10">
+        <div className="flex items-center gap-2.5 shrink-0">
           <RecapLogo className="w-8 h-8 shrink-0" />
-          <div className="min-w-0">
-            <span className="font-serif text-[17px] font-bold tracking-tight text-ink">
-              Recap by Bibi
-            </span>
-            <span className="hidden sm:inline text-xs text-ink-subtle ml-2">
-              Student Portal
-            </span>
-          </div>
+          <span className="font-serif text-[17px] font-bold tracking-tight text-ink whitespace-nowrap">
+            Recap by Bibi
+          </span>
         </div>
 
-        <div className="flex items-center gap-3">
-          <span className="hidden sm:inline text-xs text-ink-subtle truncate max-w-[200px]">
+        <nav className="flex items-center gap-1 sm:gap-2" aria-label="Student portal navigation">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('progress');
+              setSelectedLesson(null);
+            }}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTab === 'progress'
+                ? 'bg-mist text-ink'
+                : 'text-ink-muted hover:text-ink hover:bg-desk'
+            }`}
+          >
+            My Progress
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('forum')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTab === 'forum'
+                ? 'bg-mist text-ink'
+                : 'text-ink-muted hover:text-ink hover:bg-desk'
+            }`}
+          >
+            Student Forum
+          </button>
+        </nav>
+
+        <div className="flex items-center gap-3 shrink-0">
+          <span className="hidden md:inline text-xs text-ink-subtle truncate max-w-[180px]">
             {userEmail}
           </span>
           <button
             type="button"
             onClick={onSignOut}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-hairline text-xs font-semibold text-ink-muted hover:text-ink hover:bg-desk cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-hairline text-xs font-semibold text-ink-muted hover:text-ink hover:bg-desk cursor-pointer whitespace-nowrap shrink-0"
           >
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Sign out</span>
@@ -147,7 +186,13 @@ export function StudentPortalView({
       </header>
 
       <main className="flex-1 p-5 sm:p-8 max-w-[960px] w-full mx-auto space-y-6">
-        {selectedLesson ? (
+        {activeTab === 'forum' ? (
+          <StudentForumView
+            actor={forumActor}
+            isTutor={false}
+            canDeleteOwnEmailPosts={isEmailStudent}
+          />
+        ) : selectedLesson ? (
           /* Read-only student lesson view with PDF download ONLY */
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">

@@ -14,7 +14,12 @@ import {
   where,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
-import { generateAccessCode, hashAccessCode, makeAccessCodeHint } from './accessCode';
+import {
+  deriveForumBadgeId,
+  generateAccessCode,
+  hashAccessCode,
+  makeAccessCodeHint,
+} from './accessCode';
 import type {
   AnalyzedLessonResponse,
   EnglishVariant,
@@ -699,10 +704,41 @@ export async function syncStudentPortalMirror(
       studentSuggestionUpdatedAt: latestSuggestionAt.slice(0, 40),
       updatedAt: serverTimestamp(),
     });
+    const badgeId = await deriveForumBadgeId(student.accessCodeHash);
+    await setDoc(doc(db, 'forumMembers', badgeId), {
+      ownerId: uid,
+      studentId: student.id,
+      name: student.name.slice(0, 80),
+      active: true,
+      updatedAt: serverTimestamp(),
+    });
     return latestSuggestion !== student.studentSuggestion ? latestSuggestion : null;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export async function syncForumMembersForTutor(students: StudentRecord[]): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return;
+  const withCodes = students.filter((s) => Boolean(s.accessCodeHash));
+  if (withCodes.length === 0) return;
+  await Promise.all(
+    withCodes.map(async (student) => {
+      try {
+        const badgeId = await deriveForumBadgeId(student.accessCodeHash);
+        await setDoc(doc(db, 'forumMembers', badgeId), {
+          ownerId: uid,
+          studentId: student.id,
+          name: student.name.slice(0, 80),
+          active: true,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // best-effort backfill
+      }
+    }),
+  );
 }
 
 export async function generateStudentAccessCode(
@@ -714,12 +750,18 @@ export async function generateStudentAccessCode(
   const codeHash = await hashAccessCode(plainCode);
   const codeHint = makeAccessCodeHint(plainCode);
 
-  // Remove old portal mirror if resetting code
+  // Remove old portal mirror & forum badge if resetting code
   if (student.accessCodeHash && student.accessCodeHash !== codeHash) {
     try {
       await deleteDoc(doc(db, 'studentPortal', student.accessCodeHash));
     } catch {
       // ignore missing old doc
+    }
+    try {
+      const oldBadgeId = await deriveForumBadgeId(student.accessCodeHash);
+      await deleteDoc(doc(db, 'forumMembers', oldBadgeId));
+    } catch {
+      // ignore missing old badge
     }
   }
 
@@ -744,6 +786,12 @@ export async function revokeStudentAccessCode(student: StudentRecord): Promise<v
       await deleteDoc(doc(db, 'studentPortal', student.accessCodeHash));
     } catch {
       // ignore missing doc
+    }
+    try {
+      const oldBadgeId = await deriveForumBadgeId(student.accessCodeHash);
+      await deleteDoc(doc(db, 'forumMembers', oldBadgeId));
+    } catch {
+      // ignore missing badge
     }
   }
   await updateDoc(doc(db, 'students', student.id), {
