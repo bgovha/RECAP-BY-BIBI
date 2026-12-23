@@ -6,6 +6,12 @@ export const FERNANDO_SAMPLE_LESSON: AnalyzedLessonResponse = {
   isoDate: '2026-12-13',
   sourceType: 'audio',
   observedLevel: 'B1',
+  ceflCanDo:
+    'Can describe personal routines, holiday traditions, and weekend experiences in connected speech while repairing missing vocabulary through paraphrasing.',
+  learnerStrategies: [
+    'Circumlocution & resourcefulness — identified missing English terms ("lamb", "prawns", "scarf") and immediately recycled them into original sentences.',
+    'Topic expansion — extended short answers into detailed personal stories about rugby and family traditions.',
+  ],
   trend: 'Progressing',
   lessonEndedAt: 'Wrapped up the German Christmas markets video task (5/5 matched) and confirmed next week’s schedule.',
   speakingTimePercent: 62,
@@ -145,6 +151,16 @@ export const FERNANDO_SAMPLE_LESSON: AnalyzedLessonResponse = {
     'Main speaking topic: “New Year’s plans & travel itineraries” — great way to practice future forms (“I’ll…” / “we’re going to…”) and comparatives/superlatives (“cheaper,” “the most crowded,” “the tallest”).',
     'Mini-challenge: ask Fernando to describe a traditional Spanish dish or rugby match in 60 seconds using at least three words from his saved vocabulary list.',
   ],
+  teflObservations: {
+    correctionTiming:
+      'Mostly delayed fluency correction during storytelling; next step is pausing 5–8 seconds to let Fernando self-correct routine tense slips before stepping in.',
+    ccqUsage:
+      'Effective real-context checks during the markets video task; add quick Concept Checking Questions when introducing comparatives ("more taller" vs "tallest").',
+    scaffoldingAndTasks:
+      'Strong CLT progression from personal warmer (weekend rugby) into an authentic listening-and-matching video task with captions as a timely scaffold.',
+    pacingAndClarity:
+      'Healthy 62% Student Talking Time (STT) with warm rapport; verify next-lesson scheduling on screen before sign-off.',
+  },
   recurringMistakesUpdate: [
     'Using -ing after “usually”',
     'Adding “to” after “visit”',

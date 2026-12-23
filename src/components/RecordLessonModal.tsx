@@ -283,6 +283,7 @@ export function RecordLessonModal({
             .filter(Boolean),
         ),
       );
+      formData.append('recentTrends', JSON.stringify([selectedStudent.trend].filter(Boolean)));
       formData.append('existingInterests', JSON.stringify(selectedStudent.interests));
       formData.append('existingNotes', selectedStudent.notes);
 

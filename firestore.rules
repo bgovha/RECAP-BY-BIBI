@@ -98,6 +98,8 @@ service cloud.firestore {
         && (!('isoDate' in data) || (data.isoDate is string && data.isoDate.size() <= 20))
         && (!('sourceType' in data) || (data.sourceType in ['audio', 'text']))
         && (!('observedLevel' in data) || (data.observedLevel is string && data.observedLevel.size() <= 30))
+        && (!('ceflCanDo' in data) || (data.ceflCanDo is string && data.ceflCanDo.size() <= 240))
+        && (!('learnerStrategies' in data) || isBoundedStringList(data.learnerStrategies, 8))
         && (!('lessonEndedAt' in data) || (data.lessonEndedAt is string && data.lessonEndedAt.size() <= 400))
         && data.speakingTimePercent is number && data.speakingTimePercent >= 0 && data.speakingTimePercent <= 100
         && data.lessonLength is string && data.lessonLength.size() >= 1 && data.lessonLength.size() <= 30
@@ -112,6 +114,7 @@ service cloud.firestore {
         && isBoundedStringList(data.tutorTips, 10)
         && isBoundedStringList(data.tutorImprovements, 10)
         && isBoundedStringList(data.nextLessonSuggestions, 10)
+        && (!('teflObservations' in data) || data.teflObservations is map)
         && data.createdAt is timestamp;
     }
 
@@ -187,7 +190,7 @@ service cloud.firestore {
           && isValidId(lessonId)
           && incoming().ownerId == request.auth.uid
           && incoming().keys().hasAll(['ownerId', 'studentId', 'title', 'date', 'speakingTimePercent', 'lessonLength', 'newWordsCount', 'vocabulary', 'grammar', 'pronunciation', 'whatWentWell', 'areasToImprove', 'homework', 'tutorNote', 'tutorTips', 'tutorImprovements', 'nextLessonSuggestions', 'createdAt'])
-          && incoming().keys().hasOnly(['ownerId', 'studentId', 'lessonNumber', 'status', 'title', 'date', 'isoDate', 'sourceType', 'observedLevel', 'lessonEndedAt', 'speakingTimePercent', 'lessonLength', 'newWordsCount', 'vocabulary', 'grammar', 'pronunciation', 'whatWentWell', 'areasToImprove', 'homework', 'tutorNote', 'tutorTips', 'tutorImprovements', 'nextLessonSuggestions', 'createdAt'])
+          && incoming().keys().hasOnly(['ownerId', 'studentId', 'lessonNumber', 'status', 'title', 'date', 'isoDate', 'sourceType', 'observedLevel', 'ceflCanDo', 'learnerStrategies', 'lessonEndedAt', 'speakingTimePercent', 'lessonLength', 'newWordsCount', 'vocabulary', 'grammar', 'pronunciation', 'whatWentWell', 'areasToImprove', 'homework', 'tutorNote', 'tutorTips', 'tutorImprovements', 'nextLessonSuggestions', 'teflObservations', 'createdAt'])
           && isValidLesson(incoming(), studentId)
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/students/$(studentId))
@@ -200,7 +203,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().studentId == existing().studentId
           && incoming().createdAt == existing().createdAt
-          && incoming().diff(existing()).affectedKeys().hasOnly(['lessonNumber', 'status', 'title', 'date', 'isoDate', 'sourceType', 'observedLevel', 'lessonEndedAt', 'speakingTimePercent', 'lessonLength', 'newWordsCount', 'vocabulary', 'grammar', 'pronunciation', 'whatWentWell', 'areasToImprove', 'homework', 'tutorNote', 'tutorTips', 'tutorImprovements', 'nextLessonSuggestions'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['lessonNumber', 'status', 'title', 'date', 'isoDate', 'sourceType', 'observedLevel', 'ceflCanDo', 'learnerStrategies', 'lessonEndedAt', 'speakingTimePercent', 'lessonLength', 'newWordsCount', 'vocabulary', 'grammar', 'pronunciation', 'whatWentWell', 'areasToImprove', 'homework', 'tutorNote', 'tutorTips', 'tutorImprovements', 'nextLessonSuggestions', 'teflObservations'])
           && get(/databases/$(database)/documents/students/$(studentId)).data.ownerId == request.auth.uid;
         allow delete: if isTutor()
           && isValidId(studentId)

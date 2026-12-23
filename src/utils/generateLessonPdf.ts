@@ -124,7 +124,19 @@ export function generateLessonPdf(
   doc.setTextColor(...COLORS.inkMuted);
   doc.text(`${studentName}  \u00B7  with ${tutorName}`, MARGIN_X, subY);
 
-  const ruleY = subY + 18;
+  let canDoOffset = 0;
+  if (lesson.ceflCanDo) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(...COLORS.inkSubtle);
+    const canDoText = doc.splitTextToSize(`Can-Do aim: ${lesson.ceflCanDo}`, CONTENT_W)[0] || '';
+    if (canDoText) {
+      doc.text(canDoText, MARGIN_X, subY + 15);
+      canDoOffset = 15;
+    }
+  }
+
+  const ruleY = subY + 18 + canDoOffset;
   doc.setFillColor(...COLORS.mistLine);
   doc.roundedRect(MARGIN_X, ruleY, CONTENT_W, 3, 1.5, 1.5, 'F');
 
@@ -256,6 +268,13 @@ export function generateLessonPdf(
 
   doc.setFillColor(...COLORS.cream);
   doc.roundedRect(MARGIN_X, 76, CONTENT_W, Math.max(60, gTotalH), 10, 10, 'F');
+
+  if (gBlocks.length === 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...COLORS.inkMuted);
+    doc.text('No grammar errors recorded in this lesson — great accuracy!', MARGIN_X + gPadX, 110);
+  }
 
   let gy = 76 + gPadY + 8;
   gBlocks.forEach((b) => {

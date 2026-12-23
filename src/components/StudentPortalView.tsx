@@ -226,6 +226,11 @@ export function StudentPortalView({
                     <p className="mt-1 text-sm text-ink-muted">
                       {student.name} · {selectedLesson.lessonLength} · {selectedLesson.speakingTimePercent}% speaking time
                     </p>
+                    {selectedLesson.ceflCanDo && (
+                      <p className="mt-2 text-xs text-[#2d587a] leading-snug">
+                        <span className="font-semibold">Can-Do Goal:</span> {selectedLesson.ceflCanDo}
+                      </p>
+                    )}
                   </div>
                 </div>
 

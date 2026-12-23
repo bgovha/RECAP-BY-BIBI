@@ -59,6 +59,13 @@ export interface StudentRecord {
   lastLessonDate: string;
 }
 
+export interface TeflObservations {
+  correctionTiming: string;
+  ccqUsage: string;
+  scaffoldingAndTasks: string;
+  pacingAndClarity: string;
+}
+
 export interface LessonNoteRecord {
   id: string;
   ownerId: string;
@@ -70,6 +77,8 @@ export interface LessonNoteRecord {
   isoDate: string;
   sourceType: 'audio' | 'text';
   observedLevel: string;
+  ceflCanDo?: string;
+  learnerStrategies?: string[];
   lessonEndedAt: string;
   speakingTimePercent: number;
   lessonLength: string;
@@ -84,6 +93,7 @@ export interface LessonNoteRecord {
   tutorTips: string[];
   tutorImprovements: string[];
   nextLessonSuggestions: string[];
+  teflObservations?: TeflObservations;
 }
 
 export interface LessonWithStudent extends LessonNoteRecord {
@@ -97,6 +107,8 @@ export interface AnalyzedLessonResponse {
   isoDate: string;
   sourceType: 'audio' | 'text';
   observedLevel: string;
+  ceflCanDo: string;
+  learnerStrategies: string[];
   trend: StudentTrend;
   lessonEndedAt: string;
   speakingTimePercent: number;
@@ -112,6 +124,7 @@ export interface AnalyzedLessonResponse {
   tutorTips: string[];
   tutorImprovements: string[];
   nextLessonSuggestions: string[];
+  teflObservations: TeflObservations;
   recurringMistakesUpdate: string[];
   stoppedComingUp: string[];
   levelWeaknesses: string[];

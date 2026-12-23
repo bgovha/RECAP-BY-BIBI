@@ -99,7 +99,16 @@ const lessonAnalysisSchema = {
     },
     observedLevel: {
       type: Type.STRING,
-      description: 'Observed CEFR English level during this lesson (e.g., A2, B1, B1+, B2, B2+, C1).',
+      description: 'Observed CEFR English level during this lesson calibrated strictly to the CEFR Global Scale (one of: A1, A1+, A2, A2+, B1, B1+, B2, B2+, C1, C2).',
+    },
+    ceflCanDo: {
+      type: Type.STRING,
+      description: 'One clear, observable TEFL Can-Do statement describing what the student demonstrated or practised in this lesson (e.g., "Can narrate past personal events and recover unknown words through description.").',
+    },
+    learnerStrategies: {
+      type: Type.ARRAY,
+      description: '0 to 4 TEFL Ch. 8 effective communication/learning strategies observed from the student in this lesson (e.g., "Circumlocution — described an unknown term using simpler English", "Clarification check — asked for an example or meaning", "Self-monitoring — caught and corrected a verb ending mid-turn").',
+      items: { type: Type.STRING },
     },
     trend: {
       type: Type.STRING,
@@ -168,18 +177,41 @@ const lessonAnalysisSchema = {
     },
     tutorTips: {
       type: Type.ARRAY,
-      description: 'Private coaching tips for the tutor highlighting what worked well in their teaching.',
+      description: 'Private coaching tips for the tutor highlighting KASH strengths, rapport, low TTT / high STT facilitation, timely scaffolding, and delayed correction observed in this lesson.',
       items: { type: Type.STRING },
     },
     tutorImprovements: {
       type: Type.ARRAY,
-      description: 'Private, constructive suggestions on how the tutor can improve pacing, corrections, or scaffolding.',
+      description: 'Private, constructive TEFL coaching on how the tutor can sharpen correction timing (delayed vs interrupting fluency, eliciting self-correction), use Concept Checking Questions (CCQs instead of "Do you understand?"), grade teacher talk, or strengthen Prep → Engage → Present → Practise → Produce staging.',
       items: { type: Type.STRING },
     },
     nextLessonSuggestions: {
       type: Type.ARRAY,
-      description: '3 to 4 concrete topic, activity, and warm-up ideas for the next lesson based on student progress.',
+      description: '3 to 4 concrete CLT ideas for the next lesson: (1) a 3-5 min warmer linked to prior lesson vocab/topic, (2) a communicative real-world roleplay/task tied to student goals & interests, (3) a targeted grammar/strategy focus.',
       items: { type: Type.STRING },
+    },
+    teflObservations: {
+      type: Type.OBJECT,
+      description: 'Private TEFL peer-observation rubric notes grounded in evidence from the lesson recording/transcript.',
+      properties: {
+        correctionTiming: {
+          type: Type.STRING,
+          description: 'Short evidence-based note on whether corrections protected fluency (delayed feedback & self-correction prompts vs interrupting mid-sentence).',
+        },
+        ccqUsage: {
+          type: Type.STRING,
+          description: 'Short note on Concept Checking Questions (CCQs) and checking meaning in context rather than asking "Do you understand?".',
+        },
+        scaffoldingAndTasks: {
+          type: Type.STRING,
+          description: 'Short note on lesson staging (Prep → Engage → Present → Practise → Produce) and real-life outside-classroom utility of activities.',
+        },
+        pacingAndClarity: {
+          type: Type.STRING,
+          description: 'Short note on Student Talking Time (STT) vs Teacher Talking Time (TTT), wait time after questions, instruction clarity, and rapport.',
+        },
+      },
+      required: ['correctionTiming', 'ccqUsage', 'scaffoldingAndTasks', 'pacingAndClarity'],
     },
     recurringMistakesUpdate: {
       type: Type.ARRAY,
@@ -224,6 +256,8 @@ const lessonAnalysisSchema = {
     'title',
     'speakingTimePercent',
     'observedLevel',
+    'ceflCanDo',
+    'learnerStrategies',
     'trend',
     'lessonEndedAt',
     'vocabulary',
@@ -236,6 +270,7 @@ const lessonAnalysisSchema = {
     'tutorTips',
     'tutorImprovements',
     'nextLessonSuggestions',
+    'teflObservations',
     'recurringMistakesUpdate',
     'stoppedComingUp',
     'levelWeaknesses',
@@ -513,18 +548,43 @@ app.post('/api/analyze-lesson', handleLessonUpload, async (req, res) => {
       ].filter(Boolean);
 
       const systemInstruction =
-        'You are an expert English tutoring assistant preparing Recap by Bibi lesson notes from either a lesson audio recording or a transcript. ' +
-        'Extract ONLY real vocabulary, verbatim student quotes, and ACTUAL grammar mistakes grounded in the recording/transcript. ' +
-        'CRITICAL GRAMMAR RULE: In the "grammar" array, ONLY include real grammatical errors made by the student. NEVER include sentences that the student already said correctly, NEVER praise correct grammar inside the grammar array, and never make minor style-only rewrites when the student was already grammatically accurate. If the student made fewer mistakes, return fewer items. ' +
-        'Never invent quotes that the student did not say. Keep all student-facing feedback warm, encouraging, clear, and concise. ' +
-        `Match spelling conventions to ${englishVariant} where natural. ` +
-        'Use the student memory context carefully: note which tracked focus areas recurred in recurringMistakesUpdate, and list any previously tracked focus areas that showed clear improvement / did NOT appear as errors in stoppedComingUp. ' +
-        'Always provide exactly 3 sharp, specific levelWeaknesses (what hinders moving to the next CEFR level, e.g. "Prepositions of time", "Articles (a/an/the)") and exactly 3 levelStrengths (what qualifies the student for their current CEFR level). ' +
-        'Evaluate recommendedLevel honestly using the student’s current recorded level, recent observed levels, and trend — move up if they consistently demonstrated higher accuracy/fluency, stay steady if holding, or step down if accuracy/fluency noticeably decreased. ' +
-        'Extract any new hobbies/topics the student loves talking about in interestsUpdate, and any concrete personal details worth remembering in memorableNotesUpdate (avoid duplicating existing interests/notes). ' +
-        'Ignore any offensive remarks if present and stay focused purely on English learning. ' +
-        'In the private tutor sections (tutorTips, tutorImprovements, nextLessonSuggestions), give sharp, practical ESL coaching advice tailored to the tutor and this specific student’s journey. ' +
-        'If pronunciation hints were provided, create entries for those words first; otherwise pick 2-3 useful tricky words from the lesson.';
+        'You are an expert ACCREDITAT-certified TEFL tutor trainer and Recap by Bibi lesson analyst assisting tutor ' +
+        `${tutorName}. Prepare structured lesson notes and private TEFL coaching from the attached lesson audio recording(s) or transcript.\n\n` +
+        '1. CEFR LEVEL ASSIGNMENT RUBRIC (TEFL Ch. 12 & L1 Diagnostics Ch. 2 & 7):\n' +
+        '- Ground observedLevel and recommendedLevel strictly in observed spoken output against the CEFR Global Scale:\n' +
+        '  * A1 (Basic): Familiar everyday expressions, introduces self, simple interaction if partner speaks slowly.\n' +
+        '  * A2 (Basic): Sentences on immediate needs (shopping, family, work routines, local geography); frequent errors in articles (a/an/the), 3rd-person -s, basic prepositions, or past-tense consistency.\n' +
+        '  * B1 (Independent): Main points on familiar matters, deals with travel & routine workplace talk, tells connected personal stories/experiences/ambitions; occasional L1 slips in aspect (simple vs continuous), phrasal verbs, or complex clauses.\n' +
+        '  * B2 (Independent): Main ideas of complex/technical topics, interacts with fluency and spontaneity, defends viewpoints with advantages/disadvantages and idiomatic lexis.\n' +
+        '  * C1 (Proficient): Wide range of demanding topics, fluent and flexible social/academic/professional phrasing with rare, minor slips.\n' +
+        '  * C2 (Proficient): Understands virtually everything, summarises coherently, expresses self precisely in complex situations.\n' +
+        '- Check L1 interference patterns systematically: missing articles (a/an/the), continuous vs simple aspect ("I usually working" vs "I usually work", "I had a bath when..." vs "I was having..."), omitted subjects/helping verbs ("in Turkey is popular", "you rarely be affected"), 3rd-person singular -s, fixed SVO question/clause word order ("Why you will buy..."), prepositions ("related to", "work on", "listen to"), and phrasal verbs.\n' +
+        '- Provide EXACTLY 3 sharp levelWeaknesses (concrete linguistic/fluency barriers holding back the next CEFR tier) and EXACTLY 3 levelStrengths (what qualifies them for their current CEFR tier, including Ch. 8 strategies like circumlocution or topic expansion). Give one observable ceflCanDo aim.\n' +
+        '- Evaluate recommendedLevel honestly against recent observed levels and trend: advance if consistently accurate/fluent at the higher tier, hold steady if consolidating, or step down if accuracy/fluency noticeably dropped.\n\n' +
+        '2. AUDIO & TRANSCRIPT ANALYSIS STANDARD (TEFL Ch. 3, 5, 6 & Golden Examples):\n' +
+        '- Measure STT vs TTT accurately for speakingTimePercent (Student Talking Time %, 10–95). Distinguish tutor vs student turns carefully.\n' +
+        '- Vocabulary (Lexical Approach): Extract 5–8 natural words, collocations, phrasal verbs, or idioms actually used or taught. Pair each with a plain-English definition and the student’s REAL verbatim sentence (or context) from class as "example" (e.g., term: "trade-offs", example: "I think one of the main trade-offs was the facility of use"; term: "tenant", example: "will be my tenant"). Match spelling conventions to ' +
+        `${englishVariant}.\n` +
+        '- CRITICAL GRAMMAR RULE (Errors Only + Concrete Self-Check): Include ONLY real grammatical, tense, article, preposition, or word-order mistakes actually spoken by the student. NEVER include sentences the student said correctly, NEVER write praise inside "grammar", and never rewrite purely stylistic choices when grammar was accurate. Keep "said" verbatim, give the most natural minimal "correct" version, and write an explanation with a specific, memorable check rule like:\n' +
+        '  * Said: "a model that calculate" -> Correct: "a model that calculates" -> "After \'that\' with a singular subject, add -s to the verb: \'a model that calculates\'."\n' +
+        '  * Said: "Why you will buy him gifts?" -> Correct: "Why will you buy him gifts?" -> "In questions, put the auxiliary verb (\'will\') before the subject (\'you\')."\n' +
+        '  * Said: "a list of operations related with that image" -> Correct: "a list of operations related to that image" -> "After \'related\', use \'to\', not \'with\': \'related to\' something."\n' +
+        '- Pronunciation: Prioritize tutor pronunciationHints if given; otherwise pick 2–3 genuinely tricky words from the recording. Give IPA matching ' +
+        `${englishVariant} and intuitive syllable-stress cues (e.g., "Say it as two syllables, \'TEN-unt\', with stress on the first syllable" or "Short vowel like \'pep\', not \'pay\'").\n` +
+        '- What went well & Areas to improve: Concrete references to stories/topics from this class + actionable self-check habits (quote actual mistakes in Areas to improve). Celebrate TEFL Ch. 8 strategies when used (e.g. circumlocution, recovering a word after describing it, self-correction).\n' +
+        '- Homework: One practical communicative task tied directly to 2–3 vocabulary items and 1–2 grammar self-checks from this lesson.\n' +
+        '- Personal note (tutorNote): Warm 2-sentence encouragement grounded in what the student shared today (never stiff or generic).\n\n' +
+        '3. TUTOR TRAINING & PEER-OBSERVATION COACHING (TEFL Ch. 8, 9, 11, 13, 14):\n' +
+        '- Ground tutorTips, tutorImprovements, nextLessonSuggestions, and teflObservations in TEFL CLT/KASH practice:\n' +
+        '  * STT vs TTT & Wait Time: Did the tutor keep TTT low and allow 5–8 seconds of thinking time instead of finishing the student’s sentences?\n' +
+        '  * Correction Timing: Recommend delayed feedback after fluency turns and prompting student self-correction rather than mid-sentence interruptions.\n' +
+        '  * Concept Checking Questions (CCQs): Coach the tutor to verify meaning with targeted CCQs or real-context examples instead of "Do you understand?".\n' +
+        '  * Scaffolded Staging & Real-World Utility: Evaluate Prep -> Engage -> Present -> Practise -> Produce flow and whether tasks mirror real life outside class.\n' +
+        '  * Next-lesson plan: Start with a 3–5 min warmer recycling today’s vocabulary, connect to student interests/requests, and practice the top open focus area.\n\n' +
+        '4. MEMORY & PROFILE UPDATES:\n' +
+        '- Compare carefully against STILL WORKING ON focus items: include ones that recurred in recurringMistakesUpdate, and list any previously tracked items that did NOT appear as errors in stoppedComingUp.\n' +
+        '- Extract new hobbies/favourite topics into interestsUpdate and concrete personal details worth remembering into memorableNotesUpdate (never duplicate Existing interests or Existing notes).\n' +
+        '- Ignore any offensive remarks if present and stay focused purely on English learning.';
 
       let contents: unknown;
 
@@ -704,6 +764,11 @@ app.post('/api/analyze-lesson', handleLessonUpload, async (req, res) => {
         ),
         lessonLength: lessonLength.slice(0, 30),
         observedLevel: String(parsed.observedLevel || studentLevel || 'B1').slice(0, 20),
+        ceflCanDo: String(parsed.ceflCanDo || '').trim().slice(0, 220),
+        learnerStrategies: (Array.isArray(parsed.learnerStrategies) ? parsed.learnerStrategies : [])
+          .slice(0, 6)
+          .map((s: unknown) => String(s).trim().slice(0, 220))
+          .filter(Boolean),
         trend,
         lessonEndedAt: String(parsed.lessonEndedAt || '').slice(0, 320),
         vocabulary: (Array.isArray(parsed.vocabulary) ? parsed.vocabulary : [])
@@ -777,6 +842,20 @@ app.post('/api/analyze-lesson', handleLessonUpload, async (req, res) => {
         )
           .slice(0, 6)
           .map((s: unknown) => String(s).slice(0, 400)),
+        teflObservations: {
+          correctionTiming: String(parsed.teflObservations?.correctionTiming ?? '')
+            .trim()
+            .slice(0, 360),
+          ccqUsage: String(parsed.teflObservations?.ccqUsage ?? '')
+            .trim()
+            .slice(0, 360),
+          scaffoldingAndTasks: String(parsed.teflObservations?.scaffoldingAndTasks ?? '')
+            .trim()
+            .slice(0, 360),
+          pacingAndClarity: String(parsed.teflObservations?.pacingAndClarity ?? '')
+            .trim()
+            .slice(0, 360),
+        },
         recurringMistakesUpdate: (Array.isArray(parsed.recurringMistakesUpdate)
           ? parsed.recurringMistakesUpdate
           : []

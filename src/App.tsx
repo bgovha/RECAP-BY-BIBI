@@ -7,6 +7,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   BookOpen,
+  GraduationCap,
+  LayoutDashboard,
   LogOut,
   MessageSquare,
   Plus,
@@ -37,8 +39,10 @@ import {
   saveStudentSuggestion,
   syncForumMembersForTutor,
   syncStudentPortalMirror,
+  updateLessonContent,
   updateLessonStatus,
   updateStudentProfile,
+  type EditableLessonUpdates,
 } from './lib/workspaceDb';
 import { FERNANDO_SAMPLE_LESSON } from './data/lessonNotes';
 import { generateMonthlyReportPdf } from './utils/generateLessonPdf';
@@ -46,11 +50,13 @@ import { RecapLogo } from './components/RecapLogo';
 import { AddStudentModal } from './components/AddStudentModal';
 import { NewLessonModal } from './components/NewLessonModal';
 import { RecordLessonModal } from './components/RecordLessonModal';
+import { OverviewDashboardView } from './components/OverviewDashboardView';
 import { StudentProfileView } from './components/StudentProfileView';
 import { StudentPortalView } from './components/StudentPortalView';
 import { StudentForumView } from './components/StudentForumView';
 import { LessonsDashboardView } from './components/LessonsDashboardView';
 import { LessonDocumentView } from './components/LessonDocumentView';
+import { TeflGuideView } from './components/TeflGuideView';
 import type {
   AnalyzedLessonResponse,
   EnglishVariant,
@@ -61,20 +67,20 @@ import type {
   StudentRecord,
 } from './types';
 
-type ActiveSection = 'students' | 'lessons' | 'forum';
+type ActiveSection = 'overview' | 'students' | 'lessons' | 'forum' | 'tefl';
 const ALLOWED_TUTOR_EMAIL = 'brendagovha1@gmail.com';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
-  const [activeSection, setActiveSection] = useState<ActiveSection>('students');
+  const [activeSection, setActiveSection] = useState<ActiveSection>('overview');
   const [students, setStudents] = useState<StudentRecord[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [studentLessons, setStudentLessons] = useState<LessonNoteRecord[]>([]);
   const [allLessons, setAllLessons] = useState<LessonWithStudent[]>([]);
   const [selectedLesson, setSelectedLesson] = useState<LessonNoteRecord | null>(null);
-  const [lessonOrigin, setLessonOrigin] = useState<'student' | 'lessons'>('student');
+  const [lessonOrigin, setLessonOrigin] = useState<'overview' | 'student' | 'lessons'>('overview');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [loadingStudents, setLoadingStudents] = useState(false);
@@ -85,6 +91,7 @@ export default function App() {
 
   const [showAddStudent, setShowAddStudent] = useState(false);
   const [showNewLesson, setShowNewLesson] = useState(false);
+  const [newLessonInitialMode, setNewLessonInitialMode] = useState<'audio' | 'text' | 'manual'>('audio');
   const [showRecordLesson, setShowRecordLesson] = useState(false);
   const [newLessonTargetStudentId, setNewLessonTargetStudentId] = useState<string | null>(null);
 
@@ -274,12 +281,16 @@ export default function App() {
     [allLessons],
   );
 
-  const handleOpenNewLesson = (studentId?: string) => {
+  const handleOpenNewLesson = (
+    studentId?: string,
+    mode: 'audio' | 'text' | 'manual' = 'audio',
+  ) => {
     if (students.length === 0) {
       setShowAddStudent(true);
       return;
     }
     setNewLessonTargetStudentId(studentId || selectedStudentId || students[0].id);
+    setNewLessonInitialMode(mode);
     setShowNewLesson(true);
   };
 
@@ -384,7 +395,13 @@ export default function App() {
     setSelectedStudentId(updatedStudent.id);
     const nextStudentLessons = [lesson, ...studentLessons];
     setStudentLessons(nextStudentLessons);
-    setLessonOrigin(activeSection === 'lessons' ? 'lessons' : 'student');
+    setLessonOrigin(
+      activeSection === 'lessons'
+        ? 'lessons'
+        : activeSection === 'overview'
+          ? 'overview'
+          : 'student',
+    );
     setSelectedLesson(lesson);
     if (updatedStudent.accessCodeHash) {
       void syncStudentPortalMirror(updatedStudent, nextStudentLessons);
@@ -495,6 +512,44 @@ export default function App() {
       );
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Could not rename lesson.');
+    }
+  };
+
+  const handleUpdateLessonContent = async (
+    lesson: LessonNoteRecord,
+    updates: EditableLessonUpdates,
+  ) => {
+    setErrorBanner(null);
+    const cleaned = await updateLessonContent(lesson.studentId, lesson.id, updates);
+    const mergeLesson = (l: LessonNoteRecord): LessonNoteRecord =>
+      l.id === lesson.id ? { ...l, ...cleaned } : l;
+
+    setStudentLessons((prev) => prev.map(mergeLesson));
+    setAllLessons((prev) => prev.map((l) => (l.id === lesson.id ? { ...l, ...cleaned } : l)));
+    setSelectedLesson((prev) => (prev && prev.id === lesson.id ? { ...prev, ...cleaned } : prev));
+
+    let nextOwnerStudent = students.find((s) => s.id === lesson.studentId);
+    if (
+      nextOwnerStudent &&
+      cleaned.newWordsCount !== undefined &&
+      cleaned.newWordsCount !== lesson.newWordsCount
+    ) {
+      const delta = cleaned.newWordsCount - lesson.newWordsCount;
+      const updatedVocabCount = Math.max(0, nextOwnerStudent.vocabBankCount + delta);
+      nextOwnerStudent = { ...nextOwnerStudent, vocabBankCount: updatedVocabCount };
+      setStudents((prev) =>
+        prev.map((s) =>
+          s.id === lesson.studentId ? { ...s, vocabBankCount: updatedVocabCount } : s,
+        ),
+      );
+    }
+
+    if (nextOwnerStudent?.accessCodeHash) {
+      const latestForStudent = allLessons
+        .filter((l) => l.studentId === lesson.studentId)
+        .map(mergeLesson);
+      const portalSource = latestForStudent.length > 0 ? latestForStudent : studentLessons.map(mergeLesson);
+      void syncStudentPortalMirror(nextOwnerStudent, portalSource);
     }
   };
 
@@ -786,11 +841,30 @@ export default function App() {
           <button
             type="button"
             onClick={() => {
-              setActiveSection('students');
+              setActiveSection('overview');
               setSelectedLesson(null);
             }}
             className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-              activeSection === 'students'
+              activeSection === 'overview' && !selectedLesson
+                ? 'bg-mist text-ink'
+                : 'text-ink-muted hover:bg-desk hover:text-ink'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2.5">
+              <LayoutDashboard className="w-4 h-4" aria-hidden="true" />
+              <span>Overview</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveSection('students');
+              setSelectedStudentId(null);
+              setSelectedLesson(null);
+            }}
+            className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              activeSection === 'students' && !selectedLesson
                 ? 'bg-mist text-ink'
                 : 'text-ink-muted hover:bg-desk hover:text-ink'
             }`}
@@ -810,7 +884,7 @@ export default function App() {
               void loadAllLessons(students);
             }}
             className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-              activeSection === 'lessons'
+              activeSection === 'lessons' && !selectedLesson
                 ? 'bg-mist text-ink'
                 : 'text-ink-muted hover:bg-desk hover:text-ink'
             }`}
@@ -835,7 +909,7 @@ export default function App() {
               setSelectedLesson(null);
             }}
             className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-              activeSection === 'forum'
+              activeSection === 'forum' && !selectedLesson
                 ? 'bg-mist text-ink'
                 : 'text-ink-muted hover:bg-desk hover:text-ink'
             }`}
@@ -849,6 +923,24 @@ export default function App() {
                 {openForumReportsCount}
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveSection('tefl');
+              setSelectedLesson(null);
+            }}
+            className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              activeSection === 'tefl' && !selectedLesson
+                ? 'bg-mist text-ink'
+                : 'text-ink-muted hover:bg-desk hover:text-ink'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2.5">
+              <GraduationCap className="w-4 h-4" aria-hidden="true" />
+              <span>TEFL Playbook</span>
+            </span>
           </button>
         </nav>
 
@@ -911,6 +1003,8 @@ export default function App() {
               setSelectedLesson(null);
               if (lessonOrigin === 'lessons') {
                 setActiveSection('lessons');
+              } else if (lessonOrigin === 'overview') {
+                setActiveSection('overview');
               } else {
                 setActiveSection('students');
               }
@@ -919,8 +1013,36 @@ export default function App() {
             onRenameLesson={(title) =>
               handleRenameLesson(selectedLesson.studentId, selectedLesson.id, title)
             }
+            onUpdateLessonContent={(updates) =>
+              handleUpdateLessonContent(selectedLesson, updates)
+            }
             onDeleteLesson={() => handleDeleteLesson(selectedLesson)}
           />
+        ) : activeSection === 'overview' ? (
+          <OverviewDashboardView
+            tutorName={tutorName}
+            students={students}
+            lessons={allLessons}
+            isLoading={loadingStudents || loadingAllLessons}
+            onRecordLesson={(studentId) => handleOpenRecordLesson(studentId)}
+            onNewLesson={(studentId, mode) => handleOpenNewLesson(studentId, mode)}
+            onAddStudent={() => setShowAddStudent(true)}
+            onSelectStudent={(studentId) => {
+              setSelectedStudentId(studentId);
+              setActiveSection('students');
+            }}
+            onSelectLesson={(lesson) => {
+              setLessonOrigin('overview');
+              setSelectedLesson(lesson);
+            }}
+            onOpenAllLessons={() => {
+              setActiveSection('lessons');
+              void loadAllLessons(students);
+            }}
+            onOpenTeflGuide={() => setActiveSection('tefl')}
+          />
+        ) : activeSection === 'tefl' ? (
+          <TeflGuideView />
         ) : activeSection === 'lessons' ? (
           <LessonsDashboardView
             lessons={allLessons}
@@ -944,7 +1066,8 @@ export default function App() {
             lessons={studentLessons}
             isLoadingLessons={loadingStudentLessons}
             onBack={() => setSelectedStudentId(null)}
-            onNewLesson={() => handleOpenNewLesson(selectedStudent.id)}
+            onNewLesson={() => handleOpenNewLesson(selectedStudent.id, 'audio')}
+            onWriteLessonByHand={() => handleOpenNewLesson(selectedStudent.id, 'manual')}
             onRecordLesson={() => handleOpenRecordLesson(selectedStudent.id)}
             onAddStudent={() => setShowAddStudent(true)}
             onSelectLesson={(lesson) => {
@@ -1059,53 +1182,70 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {filteredStudents.map((student) => (
-                  <button
-                    key={student.id}
-                    type="button"
-                    onClick={() => setSelectedStudentId(student.id)}
-                    className="text-left rounded-2xl bg-white border border-hairline p-5 hover:border-mist-line hover:shadow-xs transition-all cursor-pointer flex flex-col justify-between gap-4"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-11 h-11 rounded-full bg-[#e9f1f7] border border-mist-line flex items-center justify-center text-base font-serif text-ink shrink-0">
-                          {student.name.charAt(0).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <h2 className="font-serif text-xl text-ink truncate">{student.name}</h2>
-                          <p className="text-xs text-ink-subtle truncate">
-                            {student.learningLanguage || 'English'}
-                            {student.nativeLanguage ? ` · ${student.nativeLanguage}` : ''}
-                          </p>
-                        </div>
-                      </div>
-                      {student.level && (
-                        <span className="px-2 py-0.5 rounded-full bg-cream text-[#6e5415] text-[10.5px] font-semibold shrink-0">
-                          {student.level}
-                        </span>
-                      )}
-                    </div>
+              <div className="space-y-8">
+                {(['active', 'inactive'] as const).map((groupStatus) => {
+                  const groupList = filteredStudents.filter((s) => s.status === groupStatus);
+                  if (groupList.length === 0) return null;
+                  return (
+                    <section key={groupStatus} className="space-y-3">
+                      <h2 className="text-[11px] font-bold uppercase tracking-[0.1em] text-ink-subtle">
+                        {groupStatus === 'active' ? 'Active' : 'Inactive'} ({groupList.length})
+                      </h2>
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {groupList.map((student) => (
+                          <button
+                            key={student.id}
+                            type="button"
+                            onClick={() => setSelectedStudentId(student.id)}
+                            className="text-left rounded-2xl bg-white border border-hairline p-5 hover:border-mist-line hover:shadow-xs transition-all cursor-pointer flex flex-col justify-between gap-4"
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div className="w-11 h-11 rounded-full bg-[#e9f1f7] border border-mist-line flex items-center justify-center text-base font-serif text-ink shrink-0">
+                                  {student.name.charAt(0).toUpperCase()}
+                                </div>
+                                <div className="min-w-0">
+                                  <h3 className="font-serif text-xl text-ink truncate">
+                                    {student.name}
+                                  </h3>
+                                  <p className="text-xs text-ink-subtle truncate">
+                                    {student.learningLanguage || 'English'}
+                                    {student.nativeLanguage ? ` · ${student.nativeLanguage}` : ''}
+                                  </p>
+                                </div>
+                              </div>
+                              {student.level && (
+                                <span className="text-xs font-semibold text-[#6e5415] shrink-0">
+                                  {student.level}
+                                </span>
+                              )}
+                            </div>
 
-                    <div className="flex items-center justify-between pt-3 border-t border-hairline text-xs text-ink-subtle tabular-nums">
-                      <span>
-                        {student.lessonCount} {student.lessonCount === 1 ? 'lesson' : 'lessons'}
-                        {student.lastSpeakingTime > 0
-                          ? ` · ${student.lastSpeakingTime}% speaking`
-                          : ''}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
-                          student.status === 'active'
-                            ? 'bg-[#e8f4ec] text-[#23633c]'
-                            : 'bg-desk text-ink-subtle'
-                        }`}
-                      >
-                        {student.status === 'active' ? 'Active' : 'Inactive'}
-                      </span>
-                    </div>
-                  </button>
-                ))}
+                            <div className="flex items-center justify-between pt-3 border-t border-hairline text-xs text-ink-subtle tabular-nums">
+                              <span>
+                                {student.lessonCount}{' '}
+                                {student.lessonCount === 1 ? 'lesson' : 'lessons'}
+                                {student.lastSpeakingTime > 0
+                                  ? ` · ${student.lastSpeakingTime}% STT`
+                                  : ''}
+                              </span>
+                              <span
+                                className={
+                                  student.status === 'active'
+                                    ? 'font-semibold text-[#23633c]'
+                                    : 'text-ink-subtle'
+                                }
+                              >
+                                {student.lastLessonDate ||
+                                  (student.status === 'active' ? 'Active' : 'Inactive')}
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1128,6 +1268,7 @@ export default function App() {
               : allLessons.filter((l) => l.studentId === newLessonTargetStudent.id)
           }
           tutorName={tutorName}
+          initialMode={newLessonInitialMode}
           onClose={() => setShowNewLesson(false)}
           onSaved={handleLessonSaved}
         />

@@ -1,11 +1,12 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
-import { FileAudio, FileText, Loader2, Trash2, Upload, X } from 'lucide-react';
+import { FileAudio, FileText, Loader2, PenLine, Trash2, Upload, X } from 'lucide-react';
 import type { AnalyzedLessonResponse, LessonNoteRecord, StudentRecord } from '../types';
 
 interface NewLessonModalProps {
   student: StudentRecord;
   previousLessons: LessonNoteRecord[];
   tutorName: string;
+  initialMode?: 'audio' | 'text' | 'manual';
   onClose: () => void;
   onSaved: (analyzed: AnalyzedLessonResponse) => Promise<void>;
 }
@@ -54,10 +55,11 @@ export function NewLessonModal({
   student,
   previousLessons,
   tutorName,
+  initialMode = 'audio',
   onClose,
   onSaved,
 }: NewLessonModalProps) {
-  const [inputMode, setInputMode] = useState<'audio' | 'text'>('audio');
+  const [inputMode, setInputMode] = useState<'audio' | 'text' | 'manual'>(initialMode);
   const [lessonDate, setLessonDate] = useState(() =>
     new Date().toLocaleDateString('en-US', {
       month: 'short',
@@ -73,6 +75,16 @@ export function NewLessonModal({
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [statusLabel, setStatusLabel] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
+
+  // Manual entry ("Write by hand") state
+  const [manualTitle, setManualTitle] = useState('');
+  const [manualSpeaking, setManualSpeaking] = useState('60');
+  const [manualVocabRaw, setManualVocabRaw] = useState('');
+  const [manualGrammarRaw, setManualGrammarRaw] = useState('');
+  const [manualWellRaw, setManualWellRaw] = useState('');
+  const [manualImproveRaw, setManualImproveRaw] = useState('');
+  const [manualHomework, setManualHomework] = useState('');
+  const [manualTutorNote, setManualTutorNote] = useState('');
 
   const handleAudioSelect = (e: ChangeEvent<HTMLInputElement>) => {
     const selected = Array.from(e.target.files ?? []);
@@ -125,6 +137,115 @@ export function NewLessonModal({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    if (inputMode === 'manual') {
+      if (!manualTitle.trim()) {
+        setError('Please add a short lesson title.');
+        return;
+      }
+      setIsAnalyzing(true);
+      setStatusLabel('Saving manual lesson notes…');
+      try {
+        const parsedDateObj = new Date(lessonDate);
+        const isoDate = Number.isNaN(parsedDateObj.getTime())
+          ? new Date().toISOString().slice(0, 10)
+          : parsedDateObj.toISOString().slice(0, 10);
+
+        const vocabulary = manualVocabRaw
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .slice(0, 12)
+          .map((line) => {
+            const parts = line.split('|').map((s) => s.trim());
+            return {
+              term: parts[0] || line,
+              definition: parts[1] || 'Key word or phrase practiced in class.',
+              example: parts[2] || '',
+            };
+          });
+
+        const grammar = manualGrammarRaw
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .slice(0, 12)
+          .map((line) => {
+            const [pair, rule] = line.split('|').map((s) => s.trim());
+            const arrowParts = (pair || line).split(/->|→/).map((s) => s.trim());
+            return {
+              said: arrowParts[0] || line,
+              correct: arrowParts[1] || arrowParts[0] || line,
+              explanation: rule || 'Check this pattern in context.',
+            };
+          })
+          .filter((g) => g.said && g.correct && g.said.toLowerCase() !== g.correct.toLowerCase());
+
+        const whatWentWell = manualWellRaw
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, 6);
+        const areasToImprove = manualImproveRaw
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, 6);
+
+        const manualPayload: AnalyzedLessonResponse = {
+          title: manualTitle.trim().slice(0, 140),
+          date: lessonDate.trim() || 'Today',
+          isoDate,
+          sourceType: 'text',
+          observedLevel: student.level || 'B1',
+          ceflCanDo: '',
+          learnerStrategies: [],
+          trend: student.trend || 'Progressing',
+          lessonEndedAt: '',
+          speakingTimePercent: Math.max(10, Math.min(95, Number(manualSpeaking) || 60)),
+          lessonLength: lessonLength.trim() || '50 min',
+          newWordsCount: vocabulary.length,
+          vocabulary,
+          grammar,
+          pronunciation: [],
+          whatWentWell:
+            whatWentWell.length > 0
+              ? whatWentWell
+              : [`${student.name} stayed engaged throughout today’s conversation practice.`],
+          areasToImprove,
+          homework: manualHomework.trim(),
+          tutorNote:
+            manualTutorNote.trim() ||
+            `Great effort in today’s session, ${student.name}. Keep practicing these words before next time!`,
+          tutorTips: ['Manual recap created directly by tutor.'],
+          tutorImprovements: [],
+          nextLessonSuggestions: [],
+          teflObservations: {
+            correctionTiming: '',
+            ccqUsage: '',
+            scaffoldingAndTasks: '',
+            pacingAndClarity: '',
+          },
+          recurringMistakesUpdate: [],
+          stoppedComingUp: [],
+          levelWeaknesses: student.levelWeaknesses.slice(0, 3),
+          levelStrengths: student.levelStrengths.slice(0, 3),
+          recommendedLevel: student.level || 'B1',
+          levelChangeReason: '',
+          interestsUpdate: [],
+          memorableNotesUpdate: [],
+        };
+
+        await onSaved(manualPayload);
+        onClose();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not save manual lesson.');
+      } finally {
+        setIsAnalyzing(false);
+        setStatusLabel('');
+      }
+      return;
+    }
 
     if (inputMode === 'audio' && audioFiles.length === 0) {
       setError('Please select one or more audio recordings from your lesson.');
@@ -230,6 +351,7 @@ export function NewLessonModal({
             .filter(Boolean),
         ),
       );
+      formData.append('recentTrends', JSON.stringify([student.trend].filter(Boolean)));
       formData.append('existingInterests', JSON.stringify(student.interests));
       formData.append('existingNotes', student.notes);
 
@@ -291,22 +413,22 @@ export function NewLessonModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-4">
-          {/* Segmented toggle: Audio vs Text */}
-          <div className="grid grid-cols-2 p-1 rounded-xl bg-desk border border-hairline gap-1">
+          {/* Segmented toggle: Audio vs Text vs Write by hand */}
+          <div className="grid grid-cols-3 p-1 rounded-xl bg-desk border border-hairline gap-1">
             <button
               type="button"
               onClick={() => {
                 setInputMode('audio');
                 setError(null);
               }}
-              className={`inline-flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 inputMode === 'audio'
                   ? 'bg-white text-ink shadow-xs border border-hairline'
                   : 'text-ink-subtle hover:text-ink'
               }`}
             >
               <FileAudio className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Audio recording(s)</span>
+              <span>Audio</span>
             </button>
             <button
               type="button"
@@ -314,14 +436,29 @@ export function NewLessonModal({
                 setInputMode('text');
                 setError(null);
               }}
-              className={`inline-flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 inputMode === 'text'
                   ? 'bg-white text-ink shadow-xs border border-hairline'
                   : 'text-ink-subtle hover:text-ink'
               }`}
             >
               <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Text / transcript</span>
+              <span>Transcript</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setInputMode('manual');
+                setError(null);
+              }}
+              className={`inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                inputMode === 'manual'
+                  ? 'bg-white text-ink shadow-xs border border-hairline'
+                  : 'text-ink-subtle hover:text-ink'
+              }`}
+            >
+              <PenLine className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Write by hand</span>
             </button>
           </div>
 
@@ -358,22 +495,139 @@ export function NewLessonModal({
             </div>
           </div>
 
-          <div>
-            <label htmlFor="pron-hints" className="block text-xs font-semibold text-ink mb-1.5">
-              Pronunciation words you noticed (optional)
-            </label>
-            <input
-              id="pron-hints"
-              type="text"
-              value={pronunciationHints}
-              onChange={(e) => setPronunciationHints(e.target.value)}
-              maxLength={300}
-              placeholder="e.g. clothes, lamb, crowded"
-              className="w-full px-3.5 py-2 text-sm rounded-lg border border-hairline focus:outline-none focus:ring-2 focus:ring-mist-line"
-            />
-          </div>
+          {inputMode !== 'manual' && (
+            <div>
+              <label htmlFor="pron-hints" className="block text-xs font-semibold text-ink mb-1.5">
+                Pronunciation words you noticed (optional)
+              </label>
+              <input
+                id="pron-hints"
+                type="text"
+                value={pronunciationHints}
+                onChange={(e) => setPronunciationHints(e.target.value)}
+                maxLength={300}
+                placeholder="e.g. clothes, lamb, crowded"
+                className="w-full px-3.5 py-2 text-sm rounded-lg border border-hairline focus:outline-none focus:ring-2 focus:ring-mist-line"
+              />
+            </div>
+          )}
 
-          {inputMode === 'audio' ? (
+          {inputMode === 'manual' ? (
+            <div className="space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label htmlFor="manual-title" className="block text-xs font-semibold text-ink mb-1">
+                    Lesson title
+                  </label>
+                  <input
+                    id="manual-title"
+                    type="text"
+                    value={manualTitle}
+                    onChange={(e) => setManualTitle(e.target.value)}
+                    placeholder="e.g. Moving house and furniture"
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-hairline"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="manual-speaking" className="block text-xs font-semibold text-ink mb-1">
+                    Student speaking (%)
+                  </label>
+                  <input
+                    id="manual-speaking"
+                    type="number"
+                    min={10}
+                    max={95}
+                    value={manualSpeaking}
+                    onChange={(e) => setManualSpeaking(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-hairline tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="manual-vocab" className="block text-xs font-semibold text-ink mb-1">
+                  New vocabulary (one per line: word | definition | quote)
+                </label>
+                <textarea
+                  id="manual-vocab"
+                  rows={3}
+                  value={manualVocabRaw}
+                  onChange={(e) => setManualVocabRaw(e.target.value)}
+                  placeholder="tenant | someone who pays rent to live in a flat | will be my tenant"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-hairline"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="manual-grammar" className="block text-xs font-semibold text-ink mb-1">
+                  Grammar corrections (one per line: what they said -&gt; correct | rule)
+                </label>
+                <textarea
+                  id="manual-grammar"
+                  rows={3}
+                  value={manualGrammarRaw}
+                  onChange={(e) => setManualGrammarRaw(e.target.value)}
+                  placeholder="I don't listen him -> I don't listen to him | Listen needs 'to' before a person."
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-hairline"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="manual-well" className="block text-xs font-semibold text-ink mb-1">
+                    What went well (one per line)
+                  </label>
+                  <textarea
+                    id="manual-well"
+                    rows={2}
+                    value={manualWellRaw}
+                    onChange={(e) => setManualWellRaw(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-hairline"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="manual-improve" className="block text-xs font-semibold text-ink mb-1">
+                    Areas to improve (one per line)
+                  </label>
+                  <textarea
+                    id="manual-improve"
+                    rows={2}
+                    value={manualImproveRaw}
+                    onChange={(e) => setManualImproveRaw(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-hairline"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="manual-hw" className="block text-xs font-semibold text-ink mb-1">
+                  Homework
+                </label>
+                <textarea
+                  id="manual-hw"
+                  rows={2}
+                  value={manualHomework}
+                  onChange={(e) => setManualHomework(e.target.value)}
+                  placeholder="Write 5 sentences using today's vocabulary…"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-hairline"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="manual-note" className="block text-xs font-semibold text-ink mb-1">
+                  Note from {tutorName}
+                </label>
+                <textarea
+                  id="manual-note"
+                  rows={2}
+                  value={manualTutorNote}
+                  onChange={(e) => setManualTutorNote(e.target.value)}
+                  placeholder="Warm closing encouragement…"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-hairline"
+                />
+              </div>
+            </div>
+          ) : inputMode === 'audio' ? (
             <div className="space-y-3">
               <span className="block text-xs font-semibold text-ink">
                 Preply / lesson audio files
@@ -493,7 +747,13 @@ export function NewLessonModal({
               className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-ink text-white text-xs font-semibold hover:bg-[#3f342c] disabled:opacity-70 transition-colors cursor-pointer"
             >
               {isAnalyzing && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
-              <span>{isAnalyzing ? statusLabel || 'Analyzing…' : 'Generate notes & coaching'}</span>
+              <span>
+                {isAnalyzing
+                  ? statusLabel || 'Analyzing…'
+                  : inputMode === 'manual'
+                    ? 'Save lesson notes'
+                    : 'Generate notes & coaching'}
+              </span>
             </button>
           </div>
         </form>

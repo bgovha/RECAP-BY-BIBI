@@ -27,9 +27,13 @@ import type {
   LessonNoteRecord,
   LessonStatus,
   LessonWithStudent,
+  PronunciationItem,
   StudentRecord,
   StudentStatus,
   StudentTrend,
+  TeflObservations,
+  VocabularyItem,
+  GrammarItem,
 } from '../types';
 
 function requireUid(): string {
@@ -144,6 +148,10 @@ function mapLessonDoc(
     isoDate,
     sourceType: data.sourceType === 'audio' ? 'audio' : 'text',
     observedLevel: String(data.observedLevel ?? ''),
+    ceflCanDo: typeof data.ceflCanDo === 'string' ? data.ceflCanDo : '',
+    learnerStrategies: Array.isArray(data.learnerStrategies)
+      ? data.learnerStrategies.map(String).filter(Boolean).slice(0, 8)
+      : [],
     lessonEndedAt: String(data.lessonEndedAt ?? ''),
     speakingTimePercent: Number(data.speakingTimePercent ?? 50),
     lessonLength: String(data.lessonLength ?? '50 min'),
@@ -162,6 +170,21 @@ function mapLessonDoc(
     nextLessonSuggestions: Array.isArray(data.nextLessonSuggestions)
       ? data.nextLessonSuggestions.map(String)
       : [],
+    teflObservations:
+      data.teflObservations && typeof data.teflObservations === 'object'
+        ? {
+            correctionTiming: String(
+              (data.teflObservations as Record<string, unknown>).correctionTiming ?? '',
+            ),
+            ccqUsage: String((data.teflObservations as Record<string, unknown>).ccqUsage ?? ''),
+            scaffoldingAndTasks: String(
+              (data.teflObservations as Record<string, unknown>).scaffoldingAndTasks ?? '',
+            ),
+            pacingAndClarity: String(
+              (data.teflObservations as Record<string, unknown>).pacingAndClarity ?? '',
+            ),
+          }
+        : undefined,
   };
 }
 
@@ -460,6 +483,14 @@ export async function saveLessonForStudent(
     isoDate: (analyzed.isoDate || new Date().toISOString().slice(0, 10)).slice(0, 20),
     sourceType: (analyzed.sourceType === 'audio' ? 'audio' : 'text') as 'audio' | 'text',
     observedLevel: (analyzed.observedLevel || student.level || '').slice(0, 30),
+    ceflCanDo: String(analyzed.ceflCanDo || '').trim().slice(0, 240),
+    learnerStrategies: (Array.isArray(analyzed.learnerStrategies)
+      ? analyzed.learnerStrategies
+      : []
+    )
+      .map((s) => String(s).trim().slice(0, 220))
+      .filter(Boolean)
+      .slice(0, 8),
     lessonEndedAt: (analyzed.lessonEndedAt || '').slice(0, 400),
     speakingTimePercent: Math.max(0, Math.min(100, Math.round(analyzed.speakingTimePercent))),
     lessonLength: analyzed.lessonLength.slice(0, 30),
@@ -474,6 +505,18 @@ export async function saveLessonForStudent(
     tutorTips: analyzed.tutorTips.slice(0, 10),
     tutorImprovements: analyzed.tutorImprovements.slice(0, 10),
     nextLessonSuggestions: analyzed.nextLessonSuggestions.slice(0, 10),
+    teflObservations: {
+      correctionTiming: String(analyzed.teflObservations?.correctionTiming ?? '')
+        .trim()
+        .slice(0, 360),
+      ccqUsage: String(analyzed.teflObservations?.ccqUsage ?? '').trim().slice(0, 360),
+      scaffoldingAndTasks: String(analyzed.teflObservations?.scaffoldingAndTasks ?? '')
+        .trim()
+        .slice(0, 360),
+      pacingAndClarity: String(analyzed.teflObservations?.pacingAndClarity ?? '')
+        .trim()
+        .slice(0, 360),
+    } satisfies TeflObservations,
     createdAt: serverTimestamp(),
   };
 
@@ -593,6 +636,8 @@ export async function saveLessonForStudent(
       isoDate: lessonPayload.isoDate,
       sourceType: lessonPayload.sourceType,
       observedLevel: lessonPayload.observedLevel,
+      ceflCanDo: lessonPayload.ceflCanDo,
+      learnerStrategies: lessonPayload.learnerStrategies,
       lessonEndedAt: lessonPayload.lessonEndedAt,
       speakingTimePercent: lessonPayload.speakingTimePercent,
       lessonLength: lessonPayload.lessonLength,
@@ -607,6 +652,7 @@ export async function saveLessonForStudent(
       tutorTips: lessonPayload.tutorTips,
       tutorImprovements: lessonPayload.tutorImprovements,
       nextLessonSuggestions: lessonPayload.nextLessonSuggestions,
+      teflObservations: lessonPayload.teflObservations,
     },
     updatedStudent: {
       ...student,
@@ -652,6 +698,107 @@ export async function renameLesson(
     await updateDoc(doc(db, 'students', studentId, 'lessons', lessonId), {
       title: title.trim().slice(0, 140),
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export interface EditableLessonUpdates {
+  title?: string;
+  lessonLength?: string;
+  speakingTimePercent?: number;
+  ceflCanDo?: string;
+  vocabulary?: VocabularyItem[];
+  grammar?: GrammarItem[];
+  pronunciation?: PronunciationItem[];
+  whatWentWell?: string[];
+  areasToImprove?: string[];
+  homework?: string;
+  tutorNote?: string;
+}
+
+export async function updateLessonContent(
+  studentId: string,
+  lessonId: string,
+  updates: EditableLessonUpdates,
+): Promise<Partial<LessonNoteRecord>> {
+  requireUid();
+  const path = `students/${studentId}/lessons/${lessonId}`;
+  const clean: Record<string, unknown> = {};
+
+  if (updates.title !== undefined) {
+    clean.title = (updates.title.trim() || 'Lesson Notes').slice(0, 140);
+  }
+  if (updates.lessonLength !== undefined) {
+    clean.lessonLength = (updates.lessonLength.trim() || '50 min').slice(0, 30);
+  }
+  if (updates.speakingTimePercent !== undefined) {
+    clean.speakingTimePercent = Math.max(
+      0,
+      Math.min(100, Math.round(Number(updates.speakingTimePercent) || 50)),
+    );
+  }
+  if (updates.ceflCanDo !== undefined) {
+    clean.ceflCanDo = updates.ceflCanDo.trim().slice(0, 240);
+  }
+  if (updates.vocabulary !== undefined) {
+    const cleanVocab = updates.vocabulary
+      .map((v) => ({
+        term: String(v.term ?? '').trim().slice(0, 80),
+        definition: String(v.definition ?? '').trim().slice(0, 260),
+        example: String(v.example ?? '').trim().slice(0, 300),
+      }))
+      .filter((v) => v.term.length > 0)
+      .slice(0, 20);
+    clean.vocabulary = cleanVocab;
+    clean.newWordsCount = Math.min(50, cleanVocab.length);
+  }
+  if (updates.grammar !== undefined) {
+    clean.grammar = updates.grammar
+      .map((g) => ({
+        said: String(g.said ?? '').trim().slice(0, 260),
+        correct: String(g.correct ?? '').trim().slice(0, 260),
+        explanation: String(g.explanation ?? '').trim().slice(0, 300),
+      }))
+      .filter((g) => g.said.length > 0 && g.correct.length > 0)
+      .slice(0, 20);
+  }
+  if (updates.pronunciation !== undefined) {
+    clean.pronunciation = updates.pronunciation
+      .map((p) => {
+        const word = String(p.word ?? '').trim().slice(0, 60);
+        return {
+          word,
+          ipa: String(p.ipa ?? '').trim().slice(0, 60),
+          guide: String(p.guide ?? '').trim().slice(0, 260),
+          googleQuery: `how to pronounce ${word}`,
+        };
+      })
+      .filter((p) => p.word.length > 0)
+      .slice(0, 15);
+  }
+  if (updates.whatWentWell !== undefined) {
+    clean.whatWentWell = updates.whatWentWell
+      .map((s) => String(s).trim().slice(0, 400))
+      .filter(Boolean)
+      .slice(0, 10);
+  }
+  if (updates.areasToImprove !== undefined) {
+    clean.areasToImprove = updates.areasToImprove
+      .map((s) => String(s).trim().slice(0, 400))
+      .filter(Boolean)
+      .slice(0, 10);
+  }
+  if (updates.homework !== undefined) {
+    clean.homework = updates.homework.trim().slice(0, 2000);
+  }
+  if (updates.tutorNote !== undefined) {
+    clean.tutorNote = updates.tutorNote.trim().slice(0, 2000);
+  }
+
+  try {
+    await updateDoc(doc(db, 'students', studentId, 'lessons', lessonId), clean);
+    return clean as Partial<LessonNoteRecord>;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -750,6 +897,8 @@ function sanitizeLessonsForPortal(lessons: LessonNoteRecord[]) {
       isoDate: l.isoDate,
       sourceType: l.sourceType,
       observedLevel: '',
+      ceflCanDo: l.ceflCanDo || '',
+      learnerStrategies: [],
       lessonEndedAt: '',
       speakingTimePercent: l.speakingTimePercent,
       lessonLength: l.lessonLength,

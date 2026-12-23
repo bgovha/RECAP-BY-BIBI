@@ -203,6 +203,15 @@
           "description": "Observed CEFR level during this lesson.",
           "maxLength": 30
         },
+        "ceflCanDo": {
+          "type": "string",
+          "description": "Observable TEFL Can-Do lesson aim demonstrated or practised in this lesson.",
+          "maxLength": 240
+        },
+        "learnerStrategies": {
+          "type": "array",
+          "description": "TEFL Ch. 8 communication/learning strategies noticed during the lesson (max 8)."
+        },
         "lessonEndedAt": {
           "type": "string",
           "description": "Private tutor note on where the lesson ended.",
@@ -263,6 +272,10 @@
         "nextLessonSuggestions": {
           "type": "array",
           "description": "Private topic and activity ideas for the next lesson (max 10)."
+        },
+        "teflObservations": {
+          "type": "object",
+          "description": "Private TEFL peer-observation rubric breakdown (correction timing, CCQs, scaffolding, pacing)."
         },
         "createdAt": {
           "type": "string",

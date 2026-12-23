@@ -7,6 +7,7 @@ import {
   Download,
   FileAudio,
   KeyRound,
+  PenLine,
   Pencil,
   Plus,
   Radio,
@@ -28,6 +29,7 @@ interface StudentProfileViewProps {
   isLoadingLessons: boolean;
   onBack: () => void;
   onNewLesson: () => void;
+  onWriteLessonByHand?: () => void;
   onRecordLesson: () => void;
   onAddStudent: () => void;
   onSelectLesson: (lesson: LessonNoteRecord) => void;
@@ -87,6 +89,7 @@ export function StudentProfileView({
   isLoadingLessons,
   onBack,
   onNewLesson,
+  onWriteLessonByHand,
   onRecordLesson,
   onAddStudent,
   onSelectLesson,
@@ -163,6 +166,30 @@ export function StudentProfileView({
     const fromLessons = lessons.reduce((sum, l) => sum + l.newWordsCount, 0);
     return Math.max(student.vocabBankCount, fromLessons);
   }, [lessons, student.vocabBankCount]);
+
+  const recurringWords = useMemo(() => {
+    const counts = new Map<string, { term: string; count: number }>();
+    for (const lesson of lessons) {
+      const seenInLesson = new Set<string>();
+      for (const item of lesson.vocabulary) {
+        const clean = item.term.trim();
+        if (!clean) continue;
+        const key = clean.toLowerCase();
+        if (seenInLesson.has(key)) continue;
+        seenInLesson.add(key);
+        const existing = counts.get(key);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          counts.set(key, { term: clean, count: 1 });
+        }
+      }
+    }
+    return Array.from(counts.values())
+      .filter((entry) => entry.count >= 2)
+      .sort((a, b) => b.count - a.count || a.term.localeCompare(b.term))
+      .slice(0, 8);
+  }, [lessons]);
 
   const handleSaveEditProfile = async () => {
     const parsedInterests = editInterests
@@ -667,6 +694,15 @@ export function StudentProfileView({
                 </div>
               )}
 
+              {latestLesson?.ceflCanDo && (
+                <div className="rounded-xl bg-white/80 border border-mist-line px-4 py-3">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle mb-1">
+                    Latest Can-Do milestone
+                  </p>
+                  <p className="text-xs text-ink leading-relaxed">{latestLesson.ceflCanDo}</p>
+                </div>
+              )}
+
               {warmupWords.length > 0 && (
                 <div className="rounded-xl bg-white/80 border border-mist-line px-4 py-3">
                   <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle mb-1">
@@ -759,6 +795,23 @@ export function StudentProfileView({
                   </div>
                 </div>
               )}
+
+              {recurringWords.length > 0 && (
+                <div className="pt-2 border-t border-hairline">
+                  <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle mb-1.5">
+                    Words that keep coming back
+                  </h3>
+                  <p className="text-xs text-ink leading-relaxed tabular-nums">
+                    {recurringWords.map((w, idx) => (
+                      <span key={w.term}>
+                        <span className="font-semibold">{w.term}</span>{' '}
+                        <span className="text-ink-subtle">×{w.count}</span>
+                        {idx < recurringWords.length - 1 ? ' · ' : ''}
+                      </span>
+                    ))}
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">
@@ -834,36 +887,49 @@ export function StudentProfileView({
                 </p>
               </div>
 
-              {monthOptions.length > 0 && activeMonthOption && (
-                <div className="flex items-center gap-2">
-                  <select
-                    aria-label="Select month for report"
-                    value={activeMonthKey}
-                    onChange={(e) => setSelectedMonth(e.target.value)}
-                    className="px-3 py-1.5 rounded-lg border border-hairline bg-white text-xs font-medium text-ink focus:outline-none focus:ring-2 focus:ring-mist-line"
-                  >
-                    {monthOptions.map((m) => (
-                      <option key={m.key} value={m.key}>
-                        {m.label} ({m.items.length})
-                      </option>
-                    ))}
-                  </select>
+              <div className="flex flex-wrap items-center gap-2">
+                {onWriteLessonByHand && (
                   <button
                     type="button"
-                    onClick={() =>
-                      onDownloadMonthlyReport(
-                        activeMonthOption.key,
-                        activeMonthOption.label,
-                        activeMonthOption.items,
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-hairline bg-desk/70 hover:bg-desk text-xs font-semibold text-ink cursor-pointer"
+                    onClick={onWriteLessonByHand}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-hairline bg-white hover:bg-desk text-xs font-semibold text-ink cursor-pointer whitespace-nowrap"
                   >
-                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Monthly PDF</span>
+                    <PenLine className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Write by hand</span>
                   </button>
-                </div>
-              )}
+                )}
+
+                {monthOptions.length > 0 && activeMonthOption && (
+                  <>
+                    <select
+                      aria-label="Select month for report"
+                      value={activeMonthKey}
+                      onChange={(e) => setSelectedMonth(e.target.value)}
+                      className="px-3 py-1.5 rounded-lg border border-hairline bg-white text-xs font-medium text-ink focus:outline-none focus:ring-2 focus:ring-mist-line"
+                    >
+                      {monthOptions.map((m) => (
+                        <option key={m.key} value={m.key}>
+                          {m.label} ({m.items.length})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onDownloadMonthlyReport(
+                          activeMonthOption.key,
+                          activeMonthOption.label,
+                          activeMonthOption.items,
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-hairline bg-desk/70 hover:bg-desk text-xs font-semibold text-ink cursor-pointer whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Monthly PDF</span>
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
             {isLoadingLessons ? (
