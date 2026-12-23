@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -42,6 +42,7 @@ interface StudentProfileViewProps {
       hourlyRate: string;
       email: string;
       notes: string;
+      interests: string[];
       status: 'active' | 'inactive';
       focusItems: FocusItem[];
     }>,
@@ -104,6 +105,7 @@ export function StudentProfileView({
   const [editVariant, setEditVariant] = useState<EnglishVariant>(student.englishVariant);
   const [editRate, setEditRate] = useState(student.hourlyRate);
   const [editGoals, setEditGoals] = useState(student.goals);
+  const [editInterests, setEditInterests] = useState(student.interests.join(', '));
 
   const [emailDraft, setEmailDraft] = useState(student.email);
   const [notesDraft, setNotesDraft] = useState(student.notes);
@@ -114,6 +116,19 @@ export function StudentProfileView({
   const [generatedCode, setGeneratedCode] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [busyCode, setBusyCode] = useState(false);
+
+  // Keep draft inputs in sync when switching students or when AI autofills private notes
+  useEffect(() => {
+    setEmailDraft(student.email);
+  }, [student.id, student.email]);
+
+  useEffect(() => {
+    setNotesDraft(student.notes);
+  }, [student.id, student.notes]);
+
+  const totalLessonCount = lessons.length || student.lessonCount;
+  const lessonsUntilReview =
+    totalLessonCount === 0 ? 3 : 3 - (totalLessonCount % 3);
 
   const openItems = useMemo(
     () => student.focusItems.filter((i) => i.status === 'open'),
@@ -150,6 +165,11 @@ export function StudentProfileView({
   }, [lessons, student.vocabBankCount]);
 
   const handleSaveEditProfile = async () => {
+    const parsedInterests = editInterests
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 15);
     await onUpdateProfile({
       name: editName,
       level: editLevel,
@@ -158,6 +178,7 @@ export function StudentProfileView({
       englishVariant: editVariant,
       hourlyRate: editRate,
       goals: editGoals,
+      interests: parsedInterests,
     });
     setIsEditingProfile(false);
   };
@@ -252,6 +273,7 @@ export function StudentProfileView({
                     setEditVariant(student.englishVariant);
                     setEditRate(student.hourlyRate);
                     setEditGoals(student.goals);
+                    setEditInterests(student.interests.join(', '));
                     setIsEditingProfile((v) => !v);
                   }}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-hairline bg-white text-[11px] font-semibold text-ink-muted hover:text-ink cursor-pointer"
@@ -360,6 +382,13 @@ export function StudentProfileView({
             placeholder="Student learning goals"
             className="w-full px-3 py-2 text-xs rounded-lg border border-hairline"
           />
+          <input
+            type="text"
+            value={editInterests}
+            onChange={(e) => setEditInterests(e.target.value)}
+            placeholder="Interests (comma-separated, auto-filled from lessons)"
+            className="w-full px-3 py-2 text-xs rounded-lg border border-hairline"
+          />
           <div className="flex justify-end">
             <button
               type="button"
@@ -419,6 +448,21 @@ export function StudentProfileView({
                 </dd>
               </div>
             </dl>
+
+            <div className="pt-4 border-t border-hairline">
+              <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle mb-2">
+                Interests
+              </h3>
+              {student.interests.length > 0 ? (
+                <p className="text-xs leading-relaxed text-ink">
+                  {student.interests.join(' · ')}
+                </p>
+              ) : (
+                <p className="text-xs text-ink-subtle">
+                  Auto-filled after each lesson based on what {student.name} loves talking about.
+                </p>
+              )}
+            </div>
 
             <div className="pt-4 border-t border-hairline">
               <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle mb-2">
@@ -652,7 +696,7 @@ export function StudentProfileView({
                   Lessons
                 </p>
                 <p className="font-serif text-2xl text-ink mt-1 tabular-nums">
-                  {lessons.length || student.lessonCount}
+                  {totalLessonCount}
                 </p>
               </div>
               <div className="rounded-xl bg-desk/70 border border-hairline px-4 py-3">
@@ -667,6 +711,54 @@ export function StudentProfileView({
                 </p>
                 <p className="font-serif text-2xl text-ink mt-1">{student.level || '—'}</p>
               </div>
+            </div>
+
+            {/* 3-Lesson Level Reassessment + Top 3 Weaknesses & Strengths */}
+            <div className="pt-3 border-t border-hairline space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-ink-muted">
+                  {student.levelStatusNote
+                    ? student.levelStatusNote
+                    : 'Level updates automatically every 3 lessons based on progress.'}
+                </p>
+                <span className="text-[11px] text-ink-subtle tabular-nums whitespace-nowrap">
+                  Next level check in {lessonsUntilReview}{' '}
+                  {lessonsUntilReview === 1 ? 'lesson' : 'lessons'}
+                </span>
+              </div>
+
+              {(student.levelWeaknesses.length > 0 || student.levelStrengths.length > 0) && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-1">
+                  <div>
+                    <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle mb-2">
+                      Top 3 holding back from next level
+                    </h3>
+                    {student.levelWeaknesses.length > 0 ? (
+                      <ul className="space-y-1.5 text-xs text-ink leading-relaxed">
+                        {student.levelWeaknesses.slice(0, 3).map((item) => (
+                          <li key={item}>• {item}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-ink-subtle">Updates after the next lesson.</p>
+                    )}
+                  </div>
+                  <div>
+                    <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle mb-2">
+                      Top 3 qualifying for {student.level || 'current level'}
+                    </h3>
+                    {student.levelStrengths.length > 0 ? (
+                      <ul className="space-y-1.5 text-xs text-[#23633c] leading-relaxed">
+                        {student.levelStrengths.slice(0, 3).map((item) => (
+                          <li key={item}>• {item}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-ink-subtle">Updates after the next lesson.</p>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">

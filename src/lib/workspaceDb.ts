@@ -82,6 +82,16 @@ function mapStudentDoc(id: string, data: Record<string, unknown>, uid: string): 
     ownerId: String(data.ownerId ?? uid),
     name: String(data.name ?? 'Unnamed Student'),
     level: String(data.level ?? ''),
+    levelWeaknesses: Array.isArray(data.levelWeaknesses)
+      ? data.levelWeaknesses.map(String).filter(Boolean).slice(0, 3)
+      : [],
+    levelStrengths: Array.isArray(data.levelStrengths)
+      ? data.levelStrengths.map(String).filter(Boolean).slice(0, 3)
+      : [],
+    levelStatusNote: String(data.levelStatusNote ?? ''),
+    interests: Array.isArray(data.interests)
+      ? data.interests.map(String).filter(Boolean).slice(0, 15)
+      : [],
     goals: String(data.goals ?? ''),
     learningLanguage: String(data.learningLanguage ?? 'English'),
     nativeLanguage: String(data.nativeLanguage ?? ''),
@@ -188,6 +198,10 @@ export async function createStudent(input: CreateStudentInput): Promise<StudentR
     ownerId: uid,
     name: input.name.trim().slice(0, 80),
     level: input.level.trim().slice(0, 40),
+    levelWeaknesses: [] as string[],
+    levelStrengths: [] as string[],
+    levelStatusNote: '',
+    interests: [] as string[],
     goals: input.goals.trim().slice(0, 500),
     learningLanguage: (input.learningLanguage?.trim() || 'English').slice(0, 40),
     nativeLanguage: (input.nativeLanguage?.trim() || '').slice(0, 60),
@@ -224,6 +238,10 @@ export async function updateStudentProfile(
   updates: Partial<{
     name: string;
     level: string;
+    levelWeaknesses: string[];
+    levelStrengths: string[];
+    levelStatusNote: string;
+    interests: string[];
     goals: string;
     learningLanguage: string;
     nativeLanguage: string;
@@ -244,6 +262,27 @@ export async function updateStudentProfile(
   };
   if (updates.name !== undefined) cleanUpdates.name = updates.name.trim().slice(0, 80);
   if (updates.level !== undefined) cleanUpdates.level = updates.level.trim().slice(0, 40);
+  if (updates.levelWeaknesses !== undefined) {
+    cleanUpdates.levelWeaknesses = updates.levelWeaknesses
+      .map((s) => s.trim().slice(0, 120))
+      .filter(Boolean)
+      .slice(0, 3);
+  }
+  if (updates.levelStrengths !== undefined) {
+    cleanUpdates.levelStrengths = updates.levelStrengths
+      .map((s) => s.trim().slice(0, 140))
+      .filter(Boolean)
+      .slice(0, 3);
+  }
+  if (updates.levelStatusNote !== undefined) {
+    cleanUpdates.levelStatusNote = updates.levelStatusNote.trim().slice(0, 160);
+  }
+  if (updates.interests !== undefined) {
+    cleanUpdates.interests = updates.interests
+      .map((s) => s.trim().slice(0, 50))
+      .filter(Boolean)
+      .slice(0, 15);
+  }
   if (updates.goals !== undefined) cleanUpdates.goals = updates.goals.trim().slice(0, 500);
   if (updates.learningLanguage !== undefined) {
     cleanUpdates.learningLanguage = updates.learningLanguage.trim().slice(0, 40);
@@ -456,11 +495,75 @@ export async function saveLessonForStudent(
     .map((i) => i.text)
     .slice(0, 15);
   const newVocabBankCount = student.vocabBankCount + lessonPayload.newWordsCount;
-  const newLevel = student.level || lessonPayload.observedLevel;
+  const previousLevel = student.level.trim();
+  const candidateLevel = (analyzed.recommendedLevel || lessonPayload.observedLevel || previousLevel)
+    .trim()
+    .slice(0, 40);
+  const isThreeLessonReview = newLessonNumber % 3 === 0;
+  let newLevel = previousLevel || candidateLevel;
+  let newLevelStatusNote = student.levelStatusNote || '';
+
+  if (isThreeLessonReview && candidateLevel) {
+    newLevel = candidateLevel;
+    const reasonSuffix = analyzed.levelChangeReason
+      ? ` — ${analyzed.levelChangeReason.trim()}`
+      : '';
+    if (previousLevel && previousLevel.toUpperCase() !== candidateLevel.toUpperCase()) {
+      newLevelStatusNote = `Updated ${previousLevel} → ${candidateLevel} after Lesson ${newLessonNumber}${reasonSuffix}`.slice(
+        0,
+        160,
+      );
+    } else {
+      newLevelStatusNote = `Reviewed after Lesson ${newLessonNumber}: holding ${candidateLevel}${reasonSuffix}`.slice(
+        0,
+        160,
+      );
+    }
+  }
+
+  const nextLevelWeaknesses =
+    Array.isArray(analyzed.levelWeaknesses) && analyzed.levelWeaknesses.length > 0
+      ? analyzed.levelWeaknesses.map((s) => s.trim().slice(0, 120)).filter(Boolean).slice(0, 3)
+      : student.levelWeaknesses.slice(0, 3);
+  const nextLevelStrengths =
+    Array.isArray(analyzed.levelStrengths) && analyzed.levelStrengths.length > 0
+      ? analyzed.levelStrengths.map((s) => s.trim().slice(0, 140)).filter(Boolean).slice(0, 3)
+      : student.levelStrengths.slice(0, 3);
+
+  // Merge newly discovered interests (case-insensitive dedupe, max 15)
+  const interestSeen = new Set<string>();
+  const mergedInterests: string[] = [];
+  for (const raw of [...student.interests, ...(analyzed.interestsUpdate || [])]) {
+    const clean = String(raw ?? '').trim().slice(0, 50);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (interestSeen.has(key)) continue;
+    interestSeen.add(key);
+    mergedInterests.push(clean);
+    if (mergedInterests.length >= 15) break;
+  }
+
+  // Append newly discovered memorable facts to private tutor notes (avoid duplicates)
+  let updatedNotes = student.notes || '';
+  const notesLower = updatedNotes.toLowerCase();
+  const freshNotes = (analyzed.memorableNotesUpdate || [])
+    .map((n) => String(n ?? '').trim().slice(0, 180))
+    .filter((n) => n && !notesLower.includes(n.toLowerCase()));
+  if (freshNotes.length > 0) {
+    const lines = freshNotes.map((n) => `• ${n}`).join('\n');
+    const combined = updatedNotes.trim() ? `${updatedNotes.trim()}\n${lines}` : lines;
+    updatedNotes = combined.slice(0, 2000);
+  }
+
   const newTrend: StudentTrend = analyzed.trend || student.trend || 'Progressing';
 
   const studentUpdates = {
     level: newLevel,
+    levelWeaknesses: nextLevelWeaknesses,
+    levelStrengths: nextLevelStrengths,
+    levelStatusNote: newLevelStatusNote,
+    interests: mergedInterests,
+    notes: updatedNotes,
     trend: newTrend,
     vocabBankCount: newVocabBankCount,
     focusItems: mergedFocusItems,
@@ -508,6 +611,11 @@ export async function saveLessonForStudent(
     updatedStudent: {
       ...student,
       level: newLevel,
+      levelWeaknesses: nextLevelWeaknesses,
+      levelStrengths: nextLevelStrengths,
+      levelStatusNote: newLevelStatusNote,
+      interests: mergedInterests,
+      notes: updatedNotes,
       trend: newTrend,
       vocabBankCount: newVocabBankCount,
       focusItems: mergedFocusItems,
@@ -693,6 +801,9 @@ export async function syncStudentPortalMirror(
       studentId: student.id,
       name: student.name.slice(0, 80),
       level: student.level.slice(0, 40),
+      levelWeaknesses: student.levelWeaknesses.slice(0, 3),
+      levelStrengths: student.levelStrengths.slice(0, 3),
+      levelStatusNote: (student.levelStatusNote || '').slice(0, 160),
       englishVariant: student.englishVariant,
       trend: student.trend,
       vocabBankCount: student.vocabBankCount,
@@ -832,6 +943,14 @@ export async function fetchPortalByAccessCode(
     ownerId: '',
     name: String(data.name ?? 'Student'),
     level: String(data.level ?? ''),
+    levelWeaknesses: Array.isArray(data.levelWeaknesses)
+      ? data.levelWeaknesses.map(String).filter(Boolean).slice(0, 3)
+      : [],
+    levelStrengths: Array.isArray(data.levelStrengths)
+      ? data.levelStrengths.map(String).filter(Boolean).slice(0, 3)
+      : [],
+    levelStatusNote: String(data.levelStatusNote ?? ''),
+    interests: [],
     goals: '',
     learningLanguage: 'English',
     nativeLanguage: '',

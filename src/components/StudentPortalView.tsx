@@ -373,6 +373,63 @@ export function StudentPortalView({
               </div>
             </div>
 
+            {/* Level Readiness Snapshot (Top 3 weaknesses & Top 3 strengths) */}
+            {(student.levelWeaknesses.length > 0 ||
+              student.levelStrengths.length > 0 ||
+              student.levelStatusNote) && (
+              <section className="rounded-2xl bg-white border border-hairline p-6 space-y-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <div>
+                    <h2 className="font-serif text-[20px] text-ink">
+                      Your {student.level ? `${student.level} ` : ''}level snapshot
+                    </h2>
+                    <p className="text-xs text-ink-subtle mt-0.5">
+                      {student.levelStatusNote
+                        ? student.levelStatusNote
+                        : 'Your level is reviewed automatically every 3 lessons.'}
+                    </p>
+                  </div>
+                  <span className="text-[11px] text-ink-subtle tabular-nums whitespace-nowrap">
+                    Next level check in{' '}
+                    {Math.max(1, 3 - ((lessons.length || student.lessonCount) % 3))}{' '}
+                    {3 - ((lessons.length || student.lessonCount) % 3) === 1 ? 'lesson' : 'lessons'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-1">
+                  <div>
+                    <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle mb-2.5">
+                      Top 3 to reach the next level
+                    </h3>
+                    {student.levelWeaknesses.length > 0 ? (
+                      <ul className="space-y-2 text-xs text-ink leading-relaxed">
+                        {student.levelWeaknesses.slice(0, 3).map((item) => (
+                          <li key={item}>• {item}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-ink-subtle">Will appear after your next lesson.</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle mb-2.5">
+                      Top 3 qualifying you for {student.level || 'your level'}
+                    </h3>
+                    {student.levelStrengths.length > 0 ? (
+                      <ul className="space-y-2 text-xs text-[#23633c] leading-relaxed">
+                        {student.levelStrengths.slice(0, 3).map((item) => (
+                          <li key={item}>• {item}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-ink-subtle">Will appear after your next lesson.</p>
+                    )}
+                  </div>
+                </div>
+              </section>
+            )}
+
             {/* Suggestions for next lesson (ONLY action students can submit) */}
             <section className="rounded-2xl bg-gradient-to-br from-[#e9f1f7] to-[#f4f8fb] border border-mist-line p-6 space-y-3">
               <div className="flex items-center justify-between gap-2">

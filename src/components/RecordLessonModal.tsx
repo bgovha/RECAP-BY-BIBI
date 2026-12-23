@@ -273,6 +273,18 @@ export function RecordLessonModal({
         ),
       );
       formData.append('audioParts', JSON.stringify(uploadedParts));
+      formData.append('lessonNumber', String(selectedStudent.lessonCount + 1));
+      formData.append(
+        'recentLevels',
+        JSON.stringify(
+          studentPastLessons
+            .slice(0, 3)
+            .map((l) => l.observedLevel)
+            .filter(Boolean),
+        ),
+      );
+      formData.append('existingInterests', JSON.stringify(selectedStudent.interests));
+      formData.append('existingNotes', selectedStudent.notes);
 
       const analyzeRes = await fetch('/api/analyze-lesson', {
         method: 'POST',

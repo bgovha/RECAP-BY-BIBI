@@ -220,6 +220,18 @@ export function NewLessonModal({
         JSON.stringify(previousNextLessonSuggestions),
       );
       formData.append('previousTutorNotes', JSON.stringify(previousTutorNotes));
+      formData.append('lessonNumber', String(student.lessonCount + 1));
+      formData.append(
+        'recentLevels',
+        JSON.stringify(
+          previousLessons
+            .slice(0, 3)
+            .map((l) => l.observedLevel)
+            .filter(Boolean),
+        ),
+      );
+      formData.append('existingInterests', JSON.stringify(student.interests));
+      formData.append('existingNotes', student.notes);
 
       if (inputMode === 'audio') {
         formData.append('audioParts', JSON.stringify(uploadedParts));

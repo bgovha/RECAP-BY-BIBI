@@ -33,6 +33,10 @@ export interface StudentRecord {
   ownerId: string;
   name: string;
   level: string;
+  levelWeaknesses: string[];
+  levelStrengths: string[];
+  levelStatusNote: string;
+  interests: string[];
   goals: string;
   learningLanguage: string;
   nativeLanguage: string;
@@ -110,6 +114,12 @@ export interface AnalyzedLessonResponse {
   nextLessonSuggestions: string[];
   recurringMistakesUpdate: string[];
   stoppedComingUp: string[];
+  levelWeaknesses: string[];
+  levelStrengths: string[];
+  recommendedLevel: string;
+  levelChangeReason: string;
+  interestsUpdate: string[];
+  memorableNotesUpdate: string[];
 }
 
 export type ForumCategory = 'connect' | 'materials' | 'question' | 'wins';

@@ -23,6 +23,23 @@
           "description": "Estimated CEFR level (e.g., A2, B1, B2, C1).",
           "maxLength": 40
         },
+        "levelWeaknesses": {
+          "type": "array",
+          "description": "Top 3 weaknesses currently hindering progression to the next CEFR level."
+        },
+        "levelStrengths": {
+          "type": "array",
+          "description": "Top 3 strengths qualifying the student for their current CEFR level."
+        },
+        "levelStatusNote": {
+          "type": "string",
+          "description": "Short note summarizing the most recent 3-lesson level reassessment.",
+          "maxLength": 160
+        },
+        "interests": {
+          "type": "array",
+          "description": "Bounded list (max 15) of student interests auto-extracted from lessons."
+        },
         "goals": {
           "type": "string",
           "description": "Student learning goals.",
@@ -283,6 +300,9 @@
         "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "name": { "type": "string", "minLength": 1, "maxLength": 80 },
         "level": { "type": "string", "maxLength": 40 },
+        "levelWeaknesses": { "type": "array" },
+        "levelStrengths": { "type": "array" },
+        "levelStatusNote": { "type": "string", "maxLength": 160 },
         "goals": { "type": "string", "maxLength": 500 },
         "englishVariant": { "type": "string", "maxLength": 30 },
         "trend": { "type": "string", "maxLength": 30 },

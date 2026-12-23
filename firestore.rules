@@ -56,6 +56,10 @@ service cloud.firestore {
         && isValidId(data.ownerId)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && (!('level' in data) || (data.level is string && data.level.size() <= 40))
+        && (!('levelWeaknesses' in data) || isBoundedStringList(data.levelWeaknesses, 3))
+        && (!('levelStrengths' in data) || isBoundedStringList(data.levelStrengths, 3))
+        && (!('levelStatusNote' in data) || (data.levelStatusNote is string && data.levelStatusNote.size() <= 160))
+        && (!('interests' in data) || isBoundedStringList(data.interests, 15))
         && (!('goals' in data) || (data.goals is string && data.goals.size() <= 500))
         && (!('learningLanguage' in data) || (data.learningLanguage is string && data.learningLanguage.size() <= 40))
         && (!('nativeLanguage' in data) || (data.nativeLanguage is string && data.nativeLanguage.size() <= 60))
@@ -118,6 +122,9 @@ service cloud.firestore {
         && isValidId(data.studentId)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && (!('level' in data) || (data.level is string && data.level.size() <= 40))
+        && (!('levelWeaknesses' in data) || isBoundedStringList(data.levelWeaknesses, 3))
+        && (!('levelStrengths' in data) || isBoundedStringList(data.levelStrengths, 3))
+        && (!('levelStatusNote' in data) || (data.levelStatusNote is string && data.levelStatusNote.size() <= 160))
         && (!('goals' in data) || (data.goals is string && data.goals.size() <= 500))
         && (!('englishVariant' in data) || (data.englishVariant is string && data.englishVariant.size() <= 30))
         && (!('trend' in data) || (data.trend is string && data.trend.size() <= 30))
@@ -143,7 +150,7 @@ service cloud.firestore {
         && isValidId(studentId)
         && incoming().ownerId == request.auth.uid
         && incoming().keys().hasAll(['ownerId', 'name', 'lessonCount', 'lastSpeakingTime', 'lastLessonDate', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['ownerId', 'name', 'level', 'goals', 'learningLanguage', 'nativeLanguage', 'englishVariant', 'hourlyRate', 'email', 'emailLower', 'accessCodeHash', 'accessCodeHint', 'studentSuggestion', 'studentSuggestionUpdatedAt', 'notes', 'status', 'trend', 'vocabBankCount', 'focusItems', 'recurringMistakes', 'lessonCount', 'lastSpeakingTime', 'lastLessonDate', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'name', 'level', 'levelWeaknesses', 'levelStrengths', 'levelStatusNote', 'interests', 'goals', 'learningLanguage', 'nativeLanguage', 'englishVariant', 'hourlyRate', 'email', 'emailLower', 'accessCodeHash', 'accessCodeHint', 'studentSuggestion', 'studentSuggestionUpdatedAt', 'notes', 'status', 'trend', 'vocabBankCount', 'focusItems', 'recurringMistakes', 'lessonCount', 'lastSpeakingTime', 'lastLessonDate', 'createdAt', 'updatedAt'])
         && isValidStudent(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -155,7 +162,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (isTutor() && existing().ownerId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'level', 'goals', 'learningLanguage', 'nativeLanguage', 'englishVariant', 'hourlyRate', 'email', 'emailLower', 'accessCodeHash', 'accessCodeHint', 'studentSuggestion', 'studentSuggestionUpdatedAt', 'notes', 'status', 'trend', 'vocabBankCount', 'focusItems', 'recurringMistakes', 'lessonCount', 'lastSpeakingTime', 'lastLessonDate', 'updatedAt']))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'level', 'levelWeaknesses', 'levelStrengths', 'levelStatusNote', 'interests', 'goals', 'learningLanguage', 'nativeLanguage', 'englishVariant', 'hourlyRate', 'email', 'emailLower', 'accessCodeHash', 'accessCodeHint', 'studentSuggestion', 'studentSuggestionUpdatedAt', 'notes', 'status', 'trend', 'vocabBankCount', 'focusItems', 'recurringMistakes', 'lessonCount', 'lastSpeakingTime', 'lastLessonDate', 'updatedAt']))
           || (isStudentEmailMatch(existing())
             && incoming().diff(existing()).affectedKeys().hasOnly(['studentSuggestion', 'studentSuggestionUpdatedAt', 'updatedAt']))
         );

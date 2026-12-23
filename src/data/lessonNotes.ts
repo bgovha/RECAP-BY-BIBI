@@ -152,4 +152,21 @@ export const FERNANDO_SAMPLE_LESSON: AnalyzedLessonResponse = {
     '“much” instead of “very” before adjectives',
   ],
   stoppedComingUp: [],
+  levelWeaknesses: [
+    'Present simple vs. -ing with routine words',
+    'Comparatives and superlatives (“more taller”)',
+    'Small prepositions and helper verbs (“visit”, “it’s”)',
+  ],
+  levelStrengths: [
+    'Sustains detailed personal stories about everyday life',
+    'Quickly adopts and reuses newly introduced vocabulary',
+    'Understands video listening tasks accurately with captions',
+  ],
+  recommendedLevel: 'B1',
+  levelChangeReason: 'Holding steady at B1 with strong storytelling fluency and active vocabulary use.',
+  interestsUpdate: ['Rugby', 'Spanish food', 'Christmas markets', 'Pizza'],
+  memorableNotesUpdate: [
+    'Plays rugby on weekends and had lunch at El Espumoso.',
+    'Spends Christmas with family in Madrid; traditional dinner is lamb and prawns.',
+  ],
 };

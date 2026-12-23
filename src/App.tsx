@@ -408,6 +408,7 @@ export default function App() {
       hourlyRate: string;
       email: string;
       notes: string;
+      interests: string[];
       status: 'active' | 'inactive';
       focusItems: FocusItem[];
     }>,

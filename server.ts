@@ -124,7 +124,7 @@ const lessonAnalysisSchema = {
     },
     grammar: {
       type: Type.ARRAY,
-      description: '5 to 8 verbatim grammar corrections from what the student actually said.',
+      description: 'Up to 8 ACTUAL grammar mistakes verbatim from what the student actually said. ONLY include sentences that contain a real grammatical, word-order, tense, preposition, article, or phrasing error. NEVER include sentences the student already used correctly. The "said" and "correct" strings must be meaningfully different.',
       items: {
         type: Type.OBJECT,
         properties: {
@@ -191,6 +191,34 @@ const lessonAnalysisSchema = {
       description: 'Any previously tracked focus areas that did NOT appear as errors in this lesson and show clear improvement (exact wording when matching a previous item).',
       items: { type: Type.STRING },
     },
+    levelWeaknesses: {
+      type: Type.ARRAY,
+      description: 'EXACTLY 3 short bullet points (3 to 8 words each) naming the top grammar, vocabulary, or fluency weaknesses currently hindering the student from moving to the next CEFR level (e.g., "Prepositions of time (in/on/at)", "Articles (a / an / the)", "Past simple irregular verbs").',
+      items: { type: Type.STRING },
+    },
+    levelStrengths: {
+      type: Type.ARRAY,
+      description: 'EXACTLY 3 short bullet points (4 to 10 words each) naming the top skills that qualify this student for their current CEFR level (e.g., "Handles everyday travel and work topics smoothly", "Uses present continuous accurately in conversation").',
+      items: { type: Type.STRING },
+    },
+    recommendedLevel: {
+      type: Type.STRING,
+      description: 'Recommended CEFR level based on overall performance across recent lessons (one of: A1, A1+, A2, A2+, B1, B1+, B2, B2+, C1, C2). May move up if consistently improving, stay steady, or move down if performance clearly decreased.',
+    },
+    levelChangeReason: {
+      type: Type.STRING,
+      description: 'Short 1-sentence reason explaining why the student improved, held steady, or decreased in level over the recent lessons.',
+    },
+    interestsUpdate: {
+      type: Type.ARRAY,
+      description: '0 to 6 concise interests, hobbies, or favourite topics the student enjoys talking about in this lesson (1 to 4 words each, e.g., "Japanese food", "Hiking", "Classic sci-fi"). Omit anything already listed in Existing interests.',
+      items: { type: Type.STRING },
+    },
+    memorableNotesUpdate: {
+      type: Type.ARRAY,
+      description: '0 to 4 short factual notes worth remembering about the student for future lessons (e.g., "Has a golden retriever named Max", "Moving to Lisbon in September", "Preparing for a job interview next month"). Omit anything already in Existing notes.',
+      items: { type: Type.STRING },
+    },
   },
   required: [
     'title',
@@ -210,6 +238,12 @@ const lessonAnalysisSchema = {
     'nextLessonSuggestions',
     'recurringMistakesUpdate',
     'stoppedComingUp',
+    'levelWeaknesses',
+    'levelStrengths',
+    'recommendedLevel',
+    'levelChangeReason',
+    'interestsUpdate',
+    'memorableNotesUpdate',
   ],
 };
 
@@ -385,6 +419,18 @@ app.post('/api/analyze-lesson', handleLessonUpload, async (req, res) => {
       const previousTutorNotes = safeParseJsonArray<string>(body.previousTutorNotes)
         .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
         .slice(0, 5);
+      const existingInterests = safeParseJsonArray<string>(body.existingInterests)
+        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        .slice(0, 15);
+      const existingNotes = String(body.existingNotes ?? '').trim().slice(0, 1500);
+      const recentLevels = safeParseJsonArray<string>(body.recentLevels)
+        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        .slice(0, 5);
+      const recentTrends = safeParseJsonArray<string>(body.recentTrends)
+        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        .slice(0, 5);
+      const lessonNumber = Math.max(1, Number(body.lessonNumber) || 1);
+      const isLevelReviewDue = lessonNumber % 3 === 0;
 
       if (!studentName) {
         return res.status(400).json({ error: 'Student name is required.' });
@@ -448,6 +494,19 @@ app.post('/api/analyze-lesson', handleLessonUpload, async (req, res) => {
         previousTutorNotes.length > 0
           ? `Previous tutor coaching focus: ${previousTutorNotes.join(' | ')}`
           : '',
+        `Upcoming lesson number: ${lessonNumber}${isLevelReviewDue ? ' (3-lesson level reassessment due! Carefully evaluate whether the student improved, stayed steady, or decreased in CEFR level.)' : ''}`,
+        recentLevels.length > 0
+          ? `Observed levels from recent lessons (most recent first): ${recentLevels.join(', ')}`
+          : '',
+        recentTrends.length > 0
+          ? `Progress trends from recent lessons (most recent first): ${recentTrends.join(', ')}`
+          : '',
+        existingInterests.length > 0
+          ? `Existing student interests (do not duplicate): ${existingInterests.join(', ')}`
+          : '',
+        existingNotes
+          ? `Existing private tutor notes (do not repeat facts already saved here): ${existingNotes.slice(0, 700)}`
+          : '',
         pronunciationHints
           ? `Pronunciation words noticed by the tutor during class: ${pronunciationHints.slice(0, 300)}`
           : '',
@@ -455,10 +514,14 @@ app.post('/api/analyze-lesson', handleLessonUpload, async (req, res) => {
 
       const systemInstruction =
         'You are an expert English tutoring assistant preparing Recap by Bibi lesson notes from either a lesson audio recording or a transcript. ' +
-        'Extract ONLY real vocabulary, verbatim student quotes, and real grammar corrections grounded in the recording/transcript. ' +
+        'Extract ONLY real vocabulary, verbatim student quotes, and ACTUAL grammar mistakes grounded in the recording/transcript. ' +
+        'CRITICAL GRAMMAR RULE: In the "grammar" array, ONLY include real grammatical errors made by the student. NEVER include sentences that the student already said correctly, NEVER praise correct grammar inside the grammar array, and never make minor style-only rewrites when the student was already grammatically accurate. If the student made fewer mistakes, return fewer items. ' +
         'Never invent quotes that the student did not say. Keep all student-facing feedback warm, encouraging, clear, and concise. ' +
         `Match spelling conventions to ${englishVariant} where natural. ` +
         'Use the student memory context carefully: note which tracked focus areas recurred in recurringMistakesUpdate, and list any previously tracked focus areas that showed clear improvement / did NOT appear as errors in stoppedComingUp. ' +
+        'Always provide exactly 3 sharp, specific levelWeaknesses (what hinders moving to the next CEFR level, e.g. "Prepositions of time", "Articles (a/an/the)") and exactly 3 levelStrengths (what qualifies the student for their current CEFR level). ' +
+        'Evaluate recommendedLevel honestly using the student’s current recorded level, recent observed levels, and trend — move up if they consistently demonstrated higher accuracy/fluency, stay steady if holding, or step down if accuracy/fluency noticeably decreased. ' +
+        'Extract any new hobbies/topics the student loves talking about in interestsUpdate, and any concrete personal details worth remembering in memorableNotesUpdate (avoid duplicating existing interests/notes). ' +
         'Ignore any offensive remarks if present and stay focused purely on English learning. ' +
         'In the private tutor sections (tutorTips, tutorImprovements, nextLessonSuggestions), give sharp, practical ESL coaching advice tailored to the tutor and this specific student’s journey. ' +
         'If pronunciation hints were provided, create entries for those words first; otherwise pick 2-3 useful tricky words from the lesson.';
@@ -654,11 +717,34 @@ app.post('/api/analyze-lesson', handleLessonUpload, async (req, res) => {
         grammar: (Array.isArray(parsed.grammar) ? parsed.grammar : [])
           .slice(0, 12)
           .map((g: { said?: string; correct?: string; explanation?: string }) => ({
-            said: String(g?.said ?? '').slice(0, 260),
-            correct: String(g?.correct ?? '').slice(0, 260),
-            explanation: String(g?.explanation ?? '').slice(0, 300),
+            said: String(g?.said ?? '').trim().slice(0, 260),
+            correct: String(g?.correct ?? '').trim().slice(0, 260),
+            explanation: String(g?.explanation ?? '').trim().slice(0, 300),
           }))
-          .filter((g: { correct: string }) => g.correct.length > 0),
+          .filter((g: { said: string; correct: string; explanation: string }) => {
+            if (!g.said || !g.correct) return false;
+            const norm = (s: string) =>
+              s
+                .toLowerCase()
+                .replace(/[.,!?;:"'’“”()\-—]+/g, '')
+                .replace(/\s+/g, ' ')
+                .trim();
+            const saidNorm = norm(g.said);
+            const correctNorm = norm(g.correct);
+            if (!saidNorm || !correctNorm || saidNorm === correctNorm) return false;
+            // Filter out praise-only entries that accidentally describe correct grammar
+            const expLower = g.explanation.toLowerCase();
+            if (
+              expLower.includes('used correctly') ||
+              expLower.includes('is already correct') ||
+              expLower.includes('no mistake') ||
+              expLower.includes('well done using') ||
+              expLower.includes('great use of')
+            ) {
+              return false;
+            }
+            return true;
+          }),
         pronunciation: (Array.isArray(parsed.pronunciation) ? parsed.pronunciation : [])
           .slice(0, 8)
           .map((p: { word?: string; ipa?: string; guide?: string }) => {
@@ -701,6 +787,29 @@ app.post('/api/analyze-lesson', handleLessonUpload, async (req, res) => {
         stoppedComingUp: (Array.isArray(parsed.stoppedComingUp) ? parsed.stoppedComingUp : [])
           .slice(0, 8)
           .map((s: unknown) => String(s).slice(0, 120))
+          .filter(Boolean),
+        levelWeaknesses: (Array.isArray(parsed.levelWeaknesses) ? parsed.levelWeaknesses : [])
+          .slice(0, 3)
+          .map((s: unknown) => String(s).trim().slice(0, 120))
+          .filter(Boolean),
+        levelStrengths: (Array.isArray(parsed.levelStrengths) ? parsed.levelStrengths : [])
+          .slice(0, 3)
+          .map((s: unknown) => String(s).trim().slice(0, 140))
+          .filter(Boolean),
+        recommendedLevel: String(parsed.recommendedLevel || parsed.observedLevel || studentLevel || 'B1')
+          .trim()
+          .slice(0, 20),
+        levelChangeReason: String(parsed.levelChangeReason || '').trim().slice(0, 200),
+        interestsUpdate: (Array.isArray(parsed.interestsUpdate) ? parsed.interestsUpdate : [])
+          .slice(0, 6)
+          .map((s: unknown) => String(s).trim().slice(0, 50))
+          .filter(Boolean),
+        memorableNotesUpdate: (Array.isArray(parsed.memorableNotesUpdate)
+          ? parsed.memorableNotesUpdate
+          : []
+        )
+          .slice(0, 4)
+          .map((s: unknown) => String(s).trim().slice(0, 180))
           .filter(Boolean),
       };
 
