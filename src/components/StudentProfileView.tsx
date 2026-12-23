@@ -7,6 +7,7 @@ import {
   Download,
   FileAudio,
   KeyRound,
+  Loader2,
   PenLine,
   Pencil,
   Plus,
@@ -22,6 +23,17 @@ import type {
   LessonStatus,
   StudentRecord,
 } from '../types';
+
+interface WarmupPlan {
+  warmerQuestion: string;
+  targetWordsToRecycle: string[];
+  quickGrammarCheck: {
+    targetPattern: string;
+    promptForStudent: string;
+    ccqCheck: string;
+  };
+  roleplayTask: string;
+}
 
 interface StudentProfileViewProps {
   student: StudentRecord;
@@ -119,6 +131,13 @@ export function StudentProfileView({
   const [generatedCode, setGeneratedCode] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [busyCode, setBusyCode] = useState(false);
+  const [newFocusDraft, setNewFocusDraft] = useState('');
+  const [addingFocus, setAddingFocus] = useState(false);
+  const [activeRecurringWord, setActiveRecurringWord] = useState<string | null>(null);
+  const [warmupPlan, setWarmupPlan] = useState<WarmupPlan | null>(null);
+  const [loadingWarmup, setLoadingWarmup] = useState(false);
+  const [warmupError, setWarmupError] = useState<string | null>(null);
+  const [copiedWarmup, setCopiedWarmup] = useState(false);
 
   // Keep draft inputs in sync when switching students or when AI autofills private notes
   useEffect(() => {
@@ -128,6 +147,13 @@ export function StudentProfileView({
   useEffect(() => {
     setNotesDraft(student.notes);
   }, [student.id, student.notes]);
+
+  useEffect(() => {
+    setWarmupPlan(null);
+    setWarmupError(null);
+    setActiveRecurringWord(null);
+    setNewFocusDraft('');
+  }, [student.id]);
 
   const totalLessonCount = lessons.length || student.lessonCount;
   const lessonsUntilReview =
@@ -167,8 +193,25 @@ export function StudentProfileView({
     return Math.max(student.vocabBankCount, fromLessons);
   }, [lessons, student.vocabBankCount]);
 
+  const levelTimeline = useMemo(() => {
+    return [...lessons]
+      .sort((a, b) => a.lessonNumber - b.lessonNumber)
+      .slice(-8)
+      .map((l) => ({
+        id: l.id,
+        lessonNumber: l.lessonNumber,
+        observedLevel: l.observedLevel || student.level || '—',
+        stt: l.speakingTimePercent,
+        isMilestone: l.lessonNumber % 3 === 0,
+        title: l.title,
+      }));
+  }, [lessons, student.level]);
+
   const recurringWords = useMemo(() => {
-    const counts = new Map<string, { term: string; count: number }>();
+    const counts = new Map<
+      string,
+      { term: string; count: number; definition: string; example: string }
+    >();
     for (const lesson of lessons) {
       const seenInLesson = new Set<string>();
       for (const item of lesson.vocabulary) {
@@ -181,7 +224,12 @@ export function StudentProfileView({
         if (existing) {
           existing.count += 1;
         } else {
-          counts.set(key, { term: clean, count: 1 });
+          counts.set(key, {
+            term: clean,
+            count: 1,
+            definition: item.definition,
+            example: item.example,
+          });
         }
       }
     }
@@ -190,6 +238,11 @@ export function StudentProfileView({
       .sort((a, b) => b.count - a.count || a.term.localeCompare(b.term))
       .slice(0, 8);
   }, [lessons]);
+
+  const selectedRecurringEntry = useMemo(
+    () => recurringWords.find((w) => w.term === activeRecurringWord) ?? null,
+    [recurringWords, activeRecurringWord],
+  );
 
   const handleSaveEditProfile = async () => {
     const parsedInterests = editInterests
@@ -217,6 +270,73 @@ export function StudentProfileView({
         : item,
     );
     await onUpdateProfile({ focusItems: updated });
+  };
+
+  const handleAddFocus = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newFocusDraft.trim().slice(0, 120);
+    if (!clean) return;
+    setAddingFocus(true);
+    try {
+      const exists = student.focusItems.some(
+        (i) => i.text.toLowerCase() === clean.toLowerCase(),
+      );
+      const updated = exists
+        ? student.focusItems.map((i) =>
+            i.text.toLowerCase() === clean.toLowerCase()
+              ? { ...i, status: 'open' as const }
+              : i,
+          )
+        : [{ text: clean, lessonsCount: 1, status: 'open' as const }, ...student.focusItems];
+      await onUpdateProfile({ focusItems: updated.slice(0, 30) });
+      setNewFocusDraft('');
+    } finally {
+      setAddingFocus(false);
+    }
+  };
+
+  const handleGenerateWarmup = async () => {
+    setLoadingWarmup(true);
+    setWarmupError(null);
+    try {
+      const recentVocab = Array.from(
+        new Set(
+          lessons
+            .slice(0, 3)
+            .flatMap((l) => l.vocabulary.map((v) => v.term))
+            .filter(Boolean),
+        ),
+      ).slice(0, 12);
+
+      const res = await fetch('/api/generate-warmup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          studentName: student.name,
+          studentLevel: student.level || 'B1',
+          englishVariant: student.englishVariant,
+          nativeLanguage: student.nativeLanguage,
+          studentGoals: student.goals,
+          lessonEndedAt: latestLesson?.lessonEndedAt || '',
+          studentSuggestion: student.studentSuggestion || '',
+          openFocusItems: openItems.slice(0, 5).map((i) => i.text),
+          recentVocab,
+          interests: student.interests,
+          tutorName: 'Brenda',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not generate warm-up.');
+      }
+      setWarmupPlan(data as WarmupPlan);
+    } catch (err) {
+      setWarmupError(
+        err instanceof Error ? err.message : 'Could not generate warm-up right now.',
+      );
+    } finally {
+      setLoadingWarmup(false);
+    }
   };
 
   const handleSaveEmail = async () => {
@@ -277,7 +397,7 @@ export function StudentProfileView({
                   {student.name}
                 </h1>
                 {student.level && (
-                  <span className="px-2.5 py-0.5 rounded-full bg-cream text-[#6e5415] text-[11px] font-semibold">
+                  <span className="text-xs font-bold tracking-wide text-[#6e5415] tabular-nums">
                     {student.level}
                   </span>
                 )}
@@ -658,11 +778,26 @@ export function StudentProfileView({
 
         {/* Right Column: Suggested next + Journey so far + Lesson history */}
         <div className="lg:col-span-8 space-y-6">
-          {/* Suggested next card */}
+          {/* Suggested next + AI Warm-Up Prep */}
           <div className="rounded-2xl border border-mist-line bg-gradient-to-br from-[#e9f1f7] to-[#f4f8fb] p-6 space-y-4">
-            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-[#2d587a]">
-              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Suggested next</span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-[#2d587a]">
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Suggested next</span>
+              </div>
+              <button
+                type="button"
+                disabled={loadingWarmup}
+                onClick={handleGenerateWarmup}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-mist-line text-[11.5px] font-semibold text-[#2d587a] hover:text-ink hover:border-ink/30 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                {loadingWarmup ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span>{loadingWarmup ? 'Building warm-up…' : 'Generate 5-min AI warm-up'}</span>
+              </button>
             </div>
 
             <div className="space-y-3">
@@ -677,6 +812,15 @@ export function StudentProfileView({
                       `Upload ${student.name}’s first lesson audio or transcript to unlock tailored next-lesson recommendations.`}
                 </p>
               </div>
+
+              {latestLesson?.lessonEndedAt && (
+                <div className="rounded-xl bg-white/85 border border-mist-line px-4 py-3">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#2d587a] mb-1">
+                    Where we left off (Lesson {latestLesson.lessonNumber})
+                  </p>
+                  <p className="text-xs text-ink leading-relaxed">{latestLesson.lessonEndedAt}</p>
+                </div>
+              )}
 
               {student.studentSuggestion && (
                 <div className="rounded-xl bg-white border border-[#ecd99b] px-4 py-3">
@@ -703,7 +847,66 @@ export function StudentProfileView({
                 </div>
               )}
 
-              {warmupWords.length > 0 && (
+              {warmupError && (
+                <div className="rounded-xl bg-[#fdf2f1] border border-[#efc9c5] px-4 py-2.5 text-xs text-[#8f2d24]">
+                  {warmupError}
+                </div>
+              )}
+
+              {warmupPlan ? (
+                <div className="rounded-xl bg-white border border-mist-line p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#2d587a]">
+                      Ready-to-teach 5-min warm-up
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const text = [
+                          `Warm-up starter: ${warmupPlan.warmerQuestion}`,
+                          `Words to recycle: ${warmupPlan.targetWordsToRecycle.join(', ')}`,
+                          `Grammar drill (${warmupPlan.quickGrammarCheck.targetPattern}): ${warmupPlan.quickGrammarCheck.promptForStudent}`,
+                          `CCQ: ${warmupPlan.quickGrammarCheck.ccqCheck}`,
+                          `Role-play: ${warmupPlan.roleplayTask}`,
+                        ].join('\n\n');
+                        void navigator.clipboard?.writeText(text);
+                        setCopiedWarmup(true);
+                        window.setTimeout(() => setCopiedWarmup(false), 2000);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2d587a] hover:underline cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" aria-hidden="true" />
+                      <span>{copiedWarmup ? 'Copied!' : 'Copy'}</span>
+                    </button>
+                  </div>
+                  <div className="space-y-2 text-xs text-ink">
+                    <p>
+                      <span className="font-semibold">Opening prompt:</span>{' '}
+                      {warmupPlan.warmerQuestion}
+                    </p>
+                    {warmupPlan.targetWordsToRecycle.length > 0 && (
+                      <p>
+                        <span className="font-semibold">Words to recycle:</span>{' '}
+                        {warmupPlan.targetWordsToRecycle.join(' · ')}
+                      </p>
+                    )}
+                    <div className="rounded-lg bg-cream/55 border border-[#ecd99b]/70 px-3 py-2 space-y-1">
+                      <p className="font-semibold text-[#7a5a10]">
+                        Focus check: {warmupPlan.quickGrammarCheck.targetPattern}
+                      </p>
+                      <p>{warmupPlan.quickGrammarCheck.promptForStudent}</p>
+                      <p className="text-ink-muted">
+                        <span className="font-semibold text-ink">CCQ:</span>{' '}
+                        {warmupPlan.quickGrammarCheck.ccqCheck}
+                      </p>
+                    </div>
+                    <p>
+                      <span className="font-semibold">Real-world task:</span>{' '}
+                      {warmupPlan.roleplayTask}
+                    </p>
+                  </div>
+                </div>
+              ) : warmupWords.length > 0 ? (
                 <div className="rounded-xl bg-white/80 border border-mist-line px-4 py-3">
                   <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle mb-1">
                     Warm-up exercise
@@ -713,7 +916,7 @@ export function StudentProfileView({
                     <span className="font-semibold">{warmupWords.join(', ')}</span> in original sentences about their week.
                   </p>
                 </div>
-              )}
+              ) : null}
             </div>
           </div>
 
@@ -796,29 +999,102 @@ export function StudentProfileView({
                 </div>
               )}
 
-              {recurringWords.length > 0 && (
+              {levelTimeline.length > 0 && (
                 <div className="pt-2 border-t border-hairline">
-                  <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle mb-1.5">
-                    Words that keep coming back
-                  </h3>
-                  <p className="text-xs text-ink leading-relaxed tabular-nums">
-                    {recurringWords.map((w, idx) => (
-                      <span key={w.term}>
-                        <span className="font-semibold">{w.term}</span>{' '}
-                        <span className="text-ink-subtle">×{w.count}</span>
-                        {idx < recurringWords.length - 1 ? ' · ' : ''}
-                      </span>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle">
+                      Observed CEFR &amp; STT timeline
+                    </h3>
+                    <span className="text-[10.5px] text-ink-subtle">
+                      Every 3rd lesson triggers auto-review
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 tabular-nums">
+                    {levelTimeline.map((pt) => (
+                      <div
+                        key={pt.id}
+                        title={`Lesson ${pt.lessonNumber}: ${pt.title}`}
+                        className={`rounded-lg border px-2.5 py-1.5 text-[11px] flex items-center gap-1.5 ${
+                          pt.isMilestone
+                            ? 'border-[#ecd99b] bg-cream/65 text-ink'
+                            : 'border-hairline bg-desk/50 text-ink-muted'
+                        }`}
+                      >
+                        <span className="font-semibold text-ink">L{pt.lessonNumber}</span>
+                        <span>{pt.observedLevel}</span>
+                        <span className="text-ink-subtle">· {pt.stt}%</span>
+                      </div>
                     ))}
-                  </p>
+                  </div>
+                </div>
+              )}
+
+              {recurringWords.length > 0 && (
+                <div className="pt-2 border-t border-hairline space-y-2">
+                  <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle">
+                    Words that keep coming back (click to preview)
+                  </h3>
+                  <div className="flex flex-wrap gap-1.5 tabular-nums">
+                    {recurringWords.map((w) => {
+                      const active = activeRecurringWord === w.term;
+                      return (
+                        <button
+                          key={w.term}
+                          type="button"
+                          onClick={() =>
+                            setActiveRecurringWord((prev) => (prev === w.term ? null : w.term))
+                          }
+                          className={`px-2.5 py-1 rounded-md border text-xs transition-colors cursor-pointer ${
+                            active
+                              ? 'border-ink bg-ink text-white'
+                              : 'border-hairline bg-desk/50 text-ink hover:bg-desk'
+                          }`}
+                        >
+                          <span className="font-semibold">{w.term}</span>{' '}
+                          <span className={active ? 'text-white/75' : 'text-ink-subtle'}>
+                            ×{w.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {selectedRecurringEntry && (
+                    <div className="rounded-lg bg-desk/60 border border-hairline px-3.5 py-2.5 text-xs">
+                      <p className="font-semibold text-ink">{selectedRecurringEntry.term}</p>
+                      <p className="text-ink-muted mt-0.5">{selectedRecurringEntry.definition}</p>
+                      {selectedRecurringEntry.example && (
+                        <p className="font-serif italic text-ink-subtle mt-1">
+                          {selectedRecurringEntry.example}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">
-              <div>
-                <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle mb-2.5">
+              <div className="space-y-2.5">
+                <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-subtle">
                   Still working on ({openItems.length})
                 </h3>
+                <form onSubmit={handleAddFocus} className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={newFocusDraft}
+                    onChange={(e) => setNewFocusDraft(e.target.value)}
+                    placeholder="Add custom focus point…"
+                    maxLength={120}
+                    className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-hairline bg-desk/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-mist-line"
+                  />
+                  <button
+                    type="submit"
+                    disabled={addingFocus || !newFocusDraft.trim()}
+                    className="px-2.5 py-1.5 rounded-lg border border-hairline bg-white hover:bg-desk text-xs font-semibold text-ink disabled:opacity-50 cursor-pointer"
+                  >
+                    Add
+                  </button>
+                </form>
                 {openItems.length === 0 ? (
                   <p className="text-xs text-ink-subtle">No open focus items right now.</p>
                 ) : (

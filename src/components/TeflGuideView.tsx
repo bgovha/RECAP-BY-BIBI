@@ -1,7 +1,9 @@
-import { useState } from 'react';
-import { BookOpenCheck, Check, Layers, MessageCircleQuestion, ShieldCheck } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { BookOpenCheck, Check, Layers, MessageCircleQuestion, ShieldCheck, Sparkles } from 'lucide-react';
+import { CALIBRATION_RULES, GOLDEN_EXEMPLARS } from '../data/trainingExamples';
 
-type TeflSection = 'cefr' | 'staging' | 'ccq' | 'strategies';
+type TeflSection = 'cefr' | 'staging' | 'ccq' | 'strategies' | 'examples';
+type CefrFilter = 'ALL' | 'A1' | 'A2' | 'B1' | 'B2';
 
 const CEFR_LEVELS = [
   {
@@ -72,6 +74,15 @@ const LEARNER_STRATEGIES = [
 
 export function TeflGuideView() {
   const [tab, setTab] = useState<TeflSection>('cefr');
+  const [cefrFilter, setCefrFilter] = useState<CefrFilter>('ALL');
+
+  const filteredExemplars = useMemo(
+    () =>
+      cefrFilter === 'ALL'
+        ? GOLDEN_EXEMPLARS
+        : GOLDEN_EXEMPLARS.filter((ex) => ex.cefr === cefrFilter),
+    [cefrFilter],
+  );
 
   return (
     <div className="max-w-[980px] mx-auto space-y-6">
@@ -99,6 +110,7 @@ export function TeflGuideView() {
             { id: 'staging', label: 'CLT & Lesson Staging', icon: Layers },
             { id: 'ccq', label: 'CCQs & Correction', icon: MessageCircleQuestion },
             { id: 'strategies', label: 'KASH & Strategies', icon: ShieldCheck },
+            { id: 'examples', label: 'AI Calibration & Examples', icon: Sparkles },
           ] as const
         ).map((item) => {
           const Icon = item.icon;
@@ -324,6 +336,142 @@ export function TeflGuideView() {
                   <p className="text-xs font-semibold text-ink">{s.name}</p>
                   <p className="text-xs text-ink-muted leading-relaxed">{s.desc}</p>
                 </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {tab === 'examples' && (
+        <div className="space-y-6">
+          <section className="rounded-2xl bg-white border border-hairline p-6 space-y-4">
+            <div>
+              <h2 className="font-serif text-[22px] text-ink">
+                AI Calibration Rules (BumbleNote Corpus &amp; 150-Hour TEFL)
+              </h2>
+              <p className="text-xs text-ink-subtle mt-0.5">
+                These five calibration safeguards are automatically injected into every audio and transcript analysis alongside matched CEFR exemplars.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {CALIBRATION_RULES.map((item) => (
+                <div
+                  key={item.title}
+                  className="rounded-xl border border-hairline bg-desk/35 p-4 space-y-1.5"
+                >
+                  <p className="text-xs font-semibold text-ink">{item.title}</p>
+                  <p className="text-xs text-ink-muted leading-relaxed">{item.rule}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="rounded-2xl bg-white border border-hairline p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-serif text-[22px] text-ink">
+                  Golden Calibration Exemplars
+                </h2>
+                <p className="text-xs text-ink-subtle mt-0.5">
+                  Real lesson benchmarks across A1–B2 that anchor Recap by Bibi’s level grading, error-only grammar, and heard-vs-target pronunciation cues.
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-1 p-1 bg-desk/60 border border-hairline rounded-lg">
+                {(['ALL', 'A1', 'A2', 'B1', 'B2'] as const).map((tier) => (
+                  <button
+                    key={tier}
+                    type="button"
+                    onClick={() => setCefrFilter(tier)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                      cefrFilter === tier
+                        ? 'bg-ink text-white'
+                        : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    {tier === 'ALL' ? 'All' : tier}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              {filteredExemplars.map((ex) => (
+                <article
+                  key={ex.id}
+                  className="rounded-xl border border-hairline bg-white p-5 space-y-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-hairline pb-3">
+                    <div>
+                      <h3 className="font-serif text-lg text-ink">{ex.title}</h3>
+                      <p className="text-xs text-ink-muted mt-0.5">{ex.context}</p>
+                    </div>
+                    <div className="text-right text-[11px] text-ink-subtle tabular-nums shrink-0">
+                      <p className="font-semibold text-ink">
+                        {ex.cefr} · {ex.englishVariant}
+                      </p>
+                      <p>{ex.sttRatio}</p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div className="rounded-xl bg-cream/65 border border-[#ecd99b]/80 p-4 space-y-2.5">
+                      <p className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#7a5a10]">
+                        Error-only grammar benchmark
+                      </p>
+                      {ex.grammarSample.map((g, idx) => (
+                        <div key={`${ex.id}-g-${idx}`} className="text-xs space-y-0.5">
+                          <p className="text-ink-subtle">Said: {g.said}</p>
+                          <p className="font-semibold text-ink">Correct: {g.correct}</p>
+                          <p className="text-ink-muted">{g.explanation}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="rounded-xl bg-mist/60 border border-mist-line p-4 space-y-2.5">
+                      <p className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#2d587a]">
+                        Pronunciation &amp; lexis benchmark
+                      </p>
+                      {ex.pronunciationSample.length > 0 ? (
+                        ex.pronunciationSample.map((p) => (
+                          <div key={`${ex.id}-p-${p.word}`} className="text-xs space-y-0.5">
+                            <div className="flex flex-wrap items-baseline gap-2">
+                              <span className="font-semibold text-ink">{p.word}</span>
+                              <span className="text-ink-subtle">{p.ipa}</span>
+                              {p.heard && (
+                                <span className="text-[11px] font-medium text-[#7a5a10] bg-white/80 px-1.5 py-0.5 rounded">
+                                  Heard: “{p.heard}”
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-ink-muted">{p.guide}</p>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="text-xs text-ink-muted">
+                          Clear spoken articulation throughout — prompt omits fake pronunciation errors.
+                        </p>
+                      )}
+                      {ex.vocabSample[0] && (
+                        <div className="pt-2 border-t border-mist-line/70 text-xs">
+                          <span className="font-semibold text-ink">{ex.vocabSample[0].term}:</span>{' '}
+                          <span className="text-ink-muted">{ex.vocabSample[0].definition}</span>{' '}
+                          <span className="font-serif italic text-ink-subtle">
+                            ({ex.vocabSample[0].example})
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg bg-desk/50 px-4 py-3 text-xs space-y-1">
+                    <p className="text-ink">
+                      <span className="font-semibold">Coaching standard:</span> {ex.tutorNotesSample}
+                    </p>
+                    <p className="text-[#2d587a]">
+                      <span className="font-semibold">Calibration takeaway:</span> {ex.calibrationTakeaway}
+                    </p>
+                  </div>
+                </article>
               ))}
             </div>
           </section>

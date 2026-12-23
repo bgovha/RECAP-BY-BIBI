@@ -12,6 +12,7 @@ export interface GrammarItem {
 
 export interface PronunciationItem {
   word: string;
+  heard?: string;
   ipa: string;
   guide: string;
   googleQuery: string;

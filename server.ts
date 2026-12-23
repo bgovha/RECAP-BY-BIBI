@@ -6,6 +6,11 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import multer from 'multer';
 import { GoogleGenAI, Type } from '@google/genai';
+import {
+  CALIBRATION_RULES,
+  formatExemplarsForPrompt,
+  selectTrainingExemplars,
+} from './src/data/trainingExamples.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -146,11 +151,15 @@ const lessonAnalysisSchema = {
     },
     pronunciation: {
       type: Type.ARRAY,
-      description: '1 to 4 pronunciation guides based on words noticed in class or tricky words from the lesson.',
+      description: '0 to 4 pronunciation guides based on words actually mispronounced in class or tricky target words. Omit/keep empty if pronunciation was already clear.',
       items: {
         type: Type.OBJECT,
         properties: {
           word: { type: Type.STRING },
+          heard: {
+            type: Type.STRING,
+            description: 'Optional readable phonetic approximation of how the student pronounced the word (e.g., "TEN-der" for tenant, "RE-sy-klo" for recycled, "PAY-per" for pepper). Omit if analyzing text without audio cues.',
+          },
           ipa: { type: Type.STRING },
           guide: { type: Type.STRING },
         },
@@ -547,30 +556,42 @@ app.post('/api/analyze-lesson', handleLessonUpload, async (req, res) => {
           : '',
       ].filter(Boolean);
 
+      const matchedExemplars = selectTrainingExemplars({
+        studentLevel,
+        englishVariant,
+        studentGoals,
+      });
+      const calibrationBlock = CALIBRATION_RULES.map(
+        (r) => `- ${r.title}: ${r.rule}`,
+      ).join('\n');
+      const exemplarsBlock = formatExemplarsForPrompt(matchedExemplars);
+
       const systemInstruction =
         'You are an expert ACCREDITAT-certified TEFL tutor trainer and Recap by Bibi lesson analyst assisting tutor ' +
         `${tutorName}. Prepare structured lesson notes and private TEFL coaching from the attached lesson audio recording(s) or transcript.\n\n` +
+        '0. NON-NEGOTIABLE CALIBRATION RULES & DYNAMIC GOLDEN EXEMPLARS:\n' +
+        `${calibrationBlock}\n\n` +
+        `${exemplarsBlock}\n\n` +
         '1. CEFR LEVEL ASSIGNMENT RUBRIC (TEFL Ch. 12 & L1 Diagnostics Ch. 2 & 7):\n' +
         '- Ground observedLevel and recommendedLevel strictly in observed spoken output against the CEFR Global Scale:\n' +
         '  * A1 (Basic): Familiar everyday expressions, introduces self, simple interaction if partner speaks slowly.\n' +
         '  * A2 (Basic): Sentences on immediate needs (shopping, family, work routines, local geography); frequent errors in articles (a/an/the), 3rd-person -s, basic prepositions, or past-tense consistency.\n' +
         '  * B1 (Independent): Main points on familiar matters, deals with travel & routine workplace talk, tells connected personal stories/experiences/ambitions; occasional L1 slips in aspect (simple vs continuous), phrasal verbs, or complex clauses.\n' +
-        '  * B2 (Independent): Main ideas of complex/technical topics, interacts with fluency and spontaneity, defends viewpoints with advantages/disadvantages and idiomatic lexis.\n' +
+        '  * B2 (Independent): Main ideas of complex/technical text, interacts with fluency and spontaneity, defends viewpoints with advantages/disadvantages and idiomatic lexis.\n' +
         '  * C1 (Proficient): Wide range of demanding topics, fluent and flexible social/academic/professional phrasing with rare, minor slips.\n' +
         '  * C2 (Proficient): Understands virtually everything, summarises coherently, expresses self precisely in complex situations.\n' +
         '- Check L1 interference patterns systematically: missing articles (a/an/the), continuous vs simple aspect ("I usually working" vs "I usually work", "I had a bath when..." vs "I was having..."), omitted subjects/helping verbs ("in Turkey is popular", "you rarely be affected"), 3rd-person singular -s, fixed SVO question/clause word order ("Why you will buy..."), prepositions ("related to", "work on", "listen to"), and phrasal verbs.\n' +
         '- Provide EXACTLY 3 sharp levelWeaknesses (concrete linguistic/fluency barriers holding back the next CEFR tier) and EXACTLY 3 levelStrengths (what qualifies them for their current CEFR tier, including Ch. 8 strategies like circumlocution or topic expansion). Give one observable ceflCanDo aim.\n' +
         '- Evaluate recommendedLevel honestly against recent observed levels and trend: advance if consistently accurate/fluent at the higher tier, hold steady if consolidating, or step down if accuracy/fluency noticeably dropped.\n\n' +
         '2. AUDIO & TRANSCRIPT ANALYSIS STANDARD (TEFL Ch. 3, 5, 6 & Golden Examples):\n' +
-        '- Measure STT vs TTT accurately for speakingTimePercent (Student Talking Time %, 10–95). Distinguish tutor vs student turns carefully.\n' +
+        '- Measure STT vs TTT accurately for speakingTimePercent (Student Talking Time %, 10–95). Distinguish tutor vs student turns carefully, and ignore automatic speech-to-text typos, audio dropouts, or crosstalk noise.\n' +
         '- Vocabulary (Lexical Approach): Extract 5–8 natural words, collocations, phrasal verbs, or idioms actually used or taught. Pair each with a plain-English definition and the student’s REAL verbatim sentence (or context) from class as "example" (e.g., term: "trade-offs", example: "I think one of the main trade-offs was the facility of use"; term: "tenant", example: "will be my tenant"). Match spelling conventions to ' +
         `${englishVariant}.\n` +
         '- CRITICAL GRAMMAR RULE (Errors Only + Concrete Self-Check): Include ONLY real grammatical, tense, article, preposition, or word-order mistakes actually spoken by the student. NEVER include sentences the student said correctly, NEVER write praise inside "grammar", and never rewrite purely stylistic choices when grammar was accurate. Keep "said" verbatim, give the most natural minimal "correct" version, and write an explanation with a specific, memorable check rule like:\n' +
         '  * Said: "a model that calculate" -> Correct: "a model that calculates" -> "After \'that\' with a singular subject, add -s to the verb: \'a model that calculates\'."\n' +
         '  * Said: "Why you will buy him gifts?" -> Correct: "Why will you buy him gifts?" -> "In questions, put the auxiliary verb (\'will\') before the subject (\'you\')."\n' +
         '  * Said: "a list of operations related with that image" -> Correct: "a list of operations related to that image" -> "After \'related\', use \'to\', not \'with\': \'related to\' something."\n' +
-        '- Pronunciation: Prioritize tutor pronunciationHints if given; otherwise pick 2–3 genuinely tricky words from the recording. Give IPA matching ' +
-        `${englishVariant} and intuitive syllable-stress cues (e.g., "Say it as two syllables, \'TEN-unt\', with stress on the first syllable" or "Short vowel like \'pep\', not \'pay\'").\n` +
+        `- Pronunciation: Prioritize tutor pronunciationHints if given; otherwise pick 2–3 genuinely mispronounced words from the recording (or return an empty list [] if pronunciation was clear throughout—never invent issues). Give IPA matching ${englishVariant} (non-rhotic RP/en-GB vs rhotic GenAm/en-US), populate optional "heard" with what was actually heard (e.g. "/pɪzˈɪʃən/" or "\\"puh-zish-un\\""), and write intuitive syllable-stress cues (e.g., "Say it as two syllables, \'TEN-unt\', with stress on the first syllable").\n` +
         '- What went well & Areas to improve: Concrete references to stories/topics from this class + actionable self-check habits (quote actual mistakes in Areas to improve). Celebrate TEFL Ch. 8 strategies when used (e.g. circumlocution, recovering a word after describing it, self-correction).\n' +
         '- Homework: One practical communicative task tied directly to 2–3 vocabulary items and 1–2 grammar self-checks from this lesson.\n' +
         '- Personal note (tutorNote): Warm 2-sentence encouragement grounded in what the student shared today (never stiff or generic).\n\n' +
@@ -582,7 +603,7 @@ app.post('/api/analyze-lesson', handleLessonUpload, async (req, res) => {
         '  * Scaffolded Staging & Real-World Utility: Evaluate Prep -> Engage -> Present -> Practise -> Produce flow and whether tasks mirror real life outside class.\n' +
         '  * Next-lesson plan: Start with a 3–5 min warmer recycling today’s vocabulary, connect to student interests/requests, and practice the top open focus area.\n\n' +
         '4. MEMORY & PROFILE UPDATES:\n' +
-        '- Compare carefully against STILL WORKING ON focus items: include ones that recurred in recurringMistakesUpdate, and list any previously tracked items that did NOT appear as errors in stoppedComingUp.\n' +
+        '- Compare carefully against STILL WORKING ON focus items AND Already improved threads: include ones that recurred or relapsed in recurringMistakesUpdate, and list any previously tracked STILL WORKING ON items that did NOT appear as errors in stoppedComingUp.\n' +
         '- Extract new hobbies/favourite topics into interestsUpdate and concrete personal details worth remembering into memorableNotesUpdate (never duplicate Existing interests or Existing notes).\n' +
         '- Ignore any offensive remarks if present and stay focused purely on English learning.';
 
@@ -689,7 +710,7 @@ app.post('/api/analyze-lesson', handleLessonUpload, async (req, res) => {
         ].join('\n');
       }
 
-      const modelCandidates = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+      const modelCandidates = ['gemini-4-hydrogen', 'gemini-helium'];
       let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
       let lastError: unknown = null;
 
@@ -812,10 +833,12 @@ app.post('/api/analyze-lesson', handleLessonUpload, async (req, res) => {
           }),
         pronunciation: (Array.isArray(parsed.pronunciation) ? parsed.pronunciation : [])
           .slice(0, 8)
-          .map((p: { word?: string; ipa?: string; guide?: string }) => {
-            const word = String(p?.word ?? '').slice(0, 60);
+          .map((p: { word?: string; heard?: string; ipa?: string; guide?: string }) => {
+            const word = String(p?.word ?? '').trim().slice(0, 60);
+            const heard = String(p?.heard ?? '').trim().slice(0, 60);
             return {
               word,
+              ...(heard ? { heard } : {}),
               ipa: String(p?.ipa ?? '').slice(0, 60),
               guide: String(p?.guide ?? '').slice(0, 260),
               googleQuery: `how to pronounce ${word}`,
@@ -924,6 +947,101 @@ app.post('/api/analyze-lesson', handleLessonUpload, async (req, res) => {
       }
     }
   });
+
+const warmupSchema = {
+  type: Type.OBJECT,
+  properties: {
+    warmerQuestion: {
+      type: Type.STRING,
+      description: 'An inviting 1-to-2 sentence conversation starter tuned to the student level, interests, or last lesson cutoff.',
+    },
+    targetWordsToRecycle: {
+      type: Type.ARRAY,
+      description: '3 to 5 target vocabulary words from recent lessons to weave into the warm-up.',
+      items: { type: Type.STRING },
+    },
+    quickGrammarCheck: {
+      type: Type.OBJECT,
+      properties: {
+        targetPattern: { type: Type.STRING },
+        promptForStudent: { type: Type.STRING },
+        ccqCheck: { type: Type.STRING },
+      },
+      required: ['targetPattern', 'promptForStudent', 'ccqCheck'],
+    },
+    roleplayTask: {
+      type: Type.STRING,
+      description: 'A real-world outside-classroom communicative role-play or 5-minute task matching student goals & level.',
+    },
+  },
+  required: ['warmerQuestion', 'targetWordsToRecycle', 'quickGrammarCheck', 'roleplayTask'],
+};
+
+app.post('/api/generate-warmup', async (req, res) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(500).json({
+        error: 'Gemini API key is not configured.',
+      });
+    }
+    const body = req.body ?? {};
+    const studentName = String(body.studentName ?? '').trim().slice(0, 80);
+    if (!studentName) {
+      return res.status(400).json({ error: 'Student name is required.' });
+    }
+    const studentLevel = String(body.studentLevel ?? 'B1').trim().slice(0, 30);
+    const englishVariant = String(body.englishVariant ?? 'British English').trim();
+    const nativeLanguage = String(body.nativeLanguage ?? '').trim().slice(0, 60);
+    const studentGoals = String(body.studentGoals ?? '').trim().slice(0, 400);
+    const lessonEndedAt = String(body.lessonEndedAt ?? '').trim().slice(0, 320);
+    const studentSuggestion = String(body.studentSuggestion ?? '').trim().slice(0, 400);
+    const openFocusItems = safeParseJsonArray<string>(body.openFocusItems).slice(0, 6);
+    const recentVocab = safeParseJsonArray<string>(body.recentVocab).slice(0, 12);
+    const interests = safeParseJsonArray<string>(body.interests).slice(0, 8);
+    const tutorName = String(body.tutorName ?? 'Brenda').trim() || 'Brenda';
+
+    const prompt = [
+      `Create a crisp 5-minute TEFL pre-lesson warm-up & mini-drill for tutor ${tutorName} teaching ${studentName}.`,
+      `Level: ${studentLevel || 'B1'} | Variant: ${englishVariant}${nativeLanguage ? ` | L1: ${nativeLanguage}` : ''}`,
+      studentGoals ? `Goals: ${studentGoals}` : '',
+      interests.length ? `Interests: ${interests.join(', ')}` : '',
+      lessonEndedAt ? `Where the last class ended: ${lessonEndedAt}` : '',
+      studentSuggestion ? `Student requested topic: ${studentSuggestion}` : '',
+      openFocusItems.length ? `Open grammar/speaking focus items: ${openFocusItems.join('; ')}` : '',
+      recentVocab.length ? `Recent vocabulary to recycle: ${recentVocab.join(', ')}` : '',
+      'Follow TEFL Ch. 6 & 13: warm rapport first, graded language for their level, a concrete Concept Checking Question (CCQ) instead of "Do you understand?", and a real-world roleplay usable outside class.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const modelCandidates = ['gemini-4-hydrogen', 'gemini-helium'];
+    let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
+    let lastError: unknown = null;
+    for (const model of modelCandidates) {
+      try {
+        response = await ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: warmupSchema,
+          },
+        });
+        break;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    if (!response) {
+      throw lastError ?? new Error('Could not generate warm-up right now.');
+    }
+    const parsed = JSON.parse((response.text ?? '{}').trim());
+    return res.json(parsed);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to generate warm-up.';
+    return res.status(500).json({ error: message.slice(0, 220) });
+  }
+});
 
 app.all('/api/*', (_req, res) => {
   res.status(404).json({ error: 'API endpoint not found.' });

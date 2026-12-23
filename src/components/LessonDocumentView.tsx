@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  Copy,
   Download,
   FileAudio,
   Pencil,
@@ -16,6 +17,7 @@ import { RecapLogo } from './RecapLogo';
 import { generateLessonPdf } from '../utils/generateLessonPdf';
 import type { EditableLessonUpdates } from '../lib/workspaceDb';
 import type {
+  EnglishVariant,
   GrammarItem,
   LessonNoteRecord,
   LessonStatus,
@@ -27,6 +29,7 @@ interface LessonDocumentViewProps {
   lesson: LessonNoteRecord;
   studentName: string;
   tutorName: string;
+  englishVariant?: EnglishVariant;
   onBack?: () => void;
   onUpdateStatus: (status: LessonStatus) => Promise<void>;
   onRenameLesson: (newTitle: string) => Promise<void>;
@@ -63,6 +66,7 @@ export function LessonDocumentView({
   lesson,
   studentName,
   tutorName,
+  englishVariant = 'British English',
   onBack,
   onUpdateStatus,
   onRenameLesson,
@@ -72,6 +76,7 @@ export function LessonDocumentView({
   const [activeTab, setActiveTab] = useState<'student' | 'tutor'>('student');
   const [speakingWord, setSpeakingWord] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [copiedRecap, setCopiedRecap] = useState(false);
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState(lesson.title);
   const [updatingStatus, setUpdatingStatus] = useState(false);
@@ -164,11 +169,44 @@ export function LessonDocumentView({
     setIsRenaming(false);
   };
 
+  const handleCopyChatRecap = async () => {
+    const firstName = studentName.split(' ')[0] || studentName;
+    const vocabLines = lesson.vocabulary
+      .slice(0, 5)
+      .map((v) => `• ${v.term} — ${v.definition}`)
+      .join('\n');
+    const grammarLines = lesson.grammar
+      .slice(0, 2)
+      .map((g) => `• "${g.said}" -> "${g.correct}"`)
+      .join('\n');
+    const pronLines = lesson.pronunciation
+      .slice(0, 2)
+      .map((p) => `• ${p.word}${p.heard ? ` (heard as "${p.heard}")` : ''}: ${p.guide}`)
+      .join('\n');
+
+    const sections = [
+      `Hi ${firstName}! Here is a quick recap from today's lesson: "${lesson.title}" (${lesson.date}).`,
+      vocabLines ? `Key words to review:\n${vocabLines}` : '',
+      grammarLines ? `Quick grammar self-checks:\n${grammarLines}` : '',
+      pronLines ? `Pronunciation:\n${pronLines}` : '',
+      lesson.homework ? `Homework:\n${lesson.homework}` : '',
+      lesson.tutorNote ? `${lesson.tutorNote}\n— ${tutorName}` : `— ${tutorName}`,
+    ].filter(Boolean);
+
+    try {
+      await navigator.clipboard?.writeText(sections.join('\n\n'));
+      setCopiedRecap(true);
+      window.setTimeout(() => setCopiedRecap(false), 2400);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   const handleListen = (word: string) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(word);
-    utterance.lang = 'en-US';
+    utterance.lang = englishVariant === 'American English' ? 'en-US' : 'en-GB';
     utterance.rate = 0.85;
     utterance.onstart = () => setSpeakingWord(word);
     utterance.onend = () => setSpeakingWord(null);
@@ -349,7 +387,19 @@ export function LessonDocumentView({
           </button>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleCopyChatRecap}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-hairline bg-white text-ink text-xs font-semibold hover:bg-desk transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {copiedRecap ? (
+              <Check className="w-3.5 h-3.5 text-[#23633c]" aria-hidden="true" />
+            ) : (
+              <Copy className="w-3.5 h-3.5 text-ink-subtle" aria-hidden="true" />
+            )}
+            <span>{copiedRecap ? 'Copied recap!' : 'Copy chat recap'}</span>
+          </button>
           <button
             type="button"
             onClick={handleDownloadPdf}
@@ -784,6 +834,17 @@ export function LessonDocumentView({
                   />
                   <input
                     type="text"
+                    placeholder="Heard as (e.g. TEN-der)"
+                    value={item.heard || ''}
+                    onChange={(e) =>
+                      setDraftPron((prev) =>
+                        prev.map((p, i) => (i === idx ? { ...p, heard: e.target.value } : p)),
+                      )
+                    }
+                    className="sm:col-span-2 px-2.5 py-1.5 text-xs rounded-md border border-hairline bg-white"
+                  />
+                  <input
+                    type="text"
                     placeholder="IPA (e.g. /ˈten.ənt/)"
                     value={item.ipa}
                     onChange={(e) =>
@@ -791,7 +852,7 @@ export function LessonDocumentView({
                         prev.map((p, i) => (i === idx ? { ...p, ipa: e.target.value } : p)),
                       )
                     }
-                    className="sm:col-span-3 px-2.5 py-1.5 text-xs rounded-md border border-hairline bg-white"
+                    className="sm:col-span-2 px-2.5 py-1.5 text-xs rounded-md border border-hairline bg-white"
                   />
                   <input
                     type="text"
@@ -802,7 +863,7 @@ export function LessonDocumentView({
                         prev.map((p, i) => (i === idx ? { ...p, guide: e.target.value } : p)),
                       )
                     }
-                    className="sm:col-span-5 px-2.5 py-1.5 text-xs rounded-md border border-hairline bg-white"
+                    className="sm:col-span-4 px-2.5 py-1.5 text-xs rounded-md border border-hairline bg-white"
                   />
                   <button
                     type="button"
@@ -1049,9 +1110,14 @@ export function LessonDocumentView({
                       className="bg-mist rounded-2xl px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
                     >
                       <div>
-                        <div className="flex items-baseline gap-2.5">
+                        <div className="flex flex-wrap items-baseline gap-2.5">
                           <h3 className="text-[15px] font-semibold text-ink">{item.word}</h3>
                           <span className="text-[13px] text-ink-subtle">{item.ipa}</span>
+                          {item.heard && (
+                            <span className="text-[12px] text-[#7a5a10] bg-cream/90 px-2 py-0.5 rounded">
+                              Heard: “{item.heard}”
+                            </span>
+                          )}
                         </div>
                         <p className="mt-1 text-[13px] leading-[1.48] text-ink-muted">
                           {item.guide}

@@ -9,6 +9,8 @@ import {
   BookOpen,
   GraduationCap,
   LayoutDashboard,
+  LayoutGrid,
+  List,
   LogOut,
   MessageSquare,
   Plus,
@@ -83,6 +85,9 @@ export default function App() {
   const [lessonOrigin, setLessonOrigin] = useState<'overview' | 'student' | 'lessons'>('overview');
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [levelFilter, setLevelFilter] = useState<string>('ALL');
+  const [attentionFilter, setAttentionFilter] = useState<'all' | 'needs-focus' | 'check-due'>('all');
+  const [rosterView, setRosterView] = useState<'cards' | 'table'>('cards');
   const [loadingStudents, setLoadingStudents] = useState(false);
   const [loadingStudentLessons, setLoadingStudentLessons] = useState(false);
   const [loadingAllLessons, setLoadingAllLessons] = useState(false);
@@ -254,9 +259,25 @@ export default function App() {
 
   const filteredStudents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return students;
-    return students.filter((s) => s.name.toLowerCase().includes(q));
-  }, [students, searchQuery]);
+    return students.filter((s) => {
+      if (q && !s.name.toLowerCase().includes(q) && !(s.nativeLanguage || '').toLowerCase().includes(q)) {
+        return false;
+      }
+      if (levelFilter !== 'ALL') {
+        const lvl = (s.level || '').toUpperCase();
+        if (levelFilter === 'C1+') {
+          if (!lvl.startsWith('C')) return false;
+        } else if (!lvl.startsWith(levelFilter)) {
+          return false;
+        }
+      }
+      if (attentionFilter === 'needs-focus' && s.trend !== 'Needs focus') return false;
+      if (attentionFilter === 'check-due' && !(s.lessonCount > 0 && (s.lessonCount + 1) % 3 === 0)) {
+        return false;
+      }
+      return true;
+    });
+  }, [students, searchQuery, levelFilter, attentionFilter]);
 
   const selectedStudent = useMemo(
     () => students.find((s) => s.id === selectedStudentId) ?? null,
@@ -999,6 +1020,7 @@ export default function App() {
             lesson={selectedLesson}
             studentName={selectedLessonStudent.name}
             tutorName={tutorName}
+            englishVariant={selectedLessonStudent.englishVariant}
             onBack={() => {
               setSelectedLesson(null);
               if (lessonOrigin === 'lessons') {
@@ -1128,19 +1150,82 @@ export default function App() {
             </div>
 
             {students.length > 0 && (
-              <div className="relative max-w-sm">
-                <Search
-                  className="w-4 h-4 text-ink-subtle absolute left-3.5 top-1/2 -translate-y-1/2"
-                  aria-hidden="true"
-                />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search students…"
-                  aria-label="Search students"
-                  className="w-full pl-9 pr-3.5 py-2 text-xs rounded-lg bg-white border border-hairline focus:outline-none focus:ring-2 focus:ring-mist-line"
-                />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
+                  <div className="relative flex-1 max-w-xs min-w-[190px]">
+                    <Search
+                      className="w-4 h-4 text-ink-subtle absolute left-3.5 top-1/2 -translate-y-1/2"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search name or language…"
+                      aria-label="Search students"
+                      className="w-full pl-9 pr-3.5 py-2 text-xs rounded-lg bg-white border border-hairline focus:outline-none focus:ring-2 focus:ring-mist-line"
+                    />
+                  </div>
+
+                  <div className="inline-flex items-center p-1 bg-white border border-hairline rounded-lg">
+                    {(['ALL', 'A1', 'A2', 'B1', 'B2', 'C1+'] as const).map((lvl) => (
+                      <button
+                        key={lvl}
+                        type="button"
+                        onClick={() => setLevelFilter(lvl)}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          levelFilter === lvl
+                            ? 'bg-ink text-white'
+                            : 'text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        {lvl === 'ALL' ? 'All levels' : lvl}
+                      </button>
+                    ))}
+                  </div>
+
+                  <select
+                    aria-label="Filter by coaching attention"
+                    value={attentionFilter}
+                    onChange={(e) =>
+                      setAttentionFilter(e.target.value as 'all' | 'needs-focus' | 'check-due')
+                    }
+                    className="px-3 py-2 rounded-lg border border-hairline bg-white text-xs font-medium text-ink focus:outline-none focus:ring-2 focus:ring-mist-line"
+                  >
+                    <option value="all">All students</option>
+                    <option value="needs-focus">Needs focus</option>
+                    <option value="check-due">3-lesson level check due</option>
+                  </select>
+                </div>
+
+                <div
+                  className="inline-flex items-center p-1 bg-white border border-hairline rounded-lg"
+                  role="group"
+                  aria-label="Roster view layout"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setRosterView('cards')}
+                    aria-label="Card view"
+                    title="Card view"
+                    className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                      rosterView === 'cards' ? 'bg-ink text-white' : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRosterView('table')}
+                    aria-label="Table view"
+                    title="Compact table view"
+                    className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                      rosterView === 'table' ? 'bg-ink text-white' : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    <List className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1181,6 +1266,94 @@ export default function App() {
                   </button>
                 </div>
               </div>
+            ) : filteredStudents.length === 0 ? (
+              <div className="rounded-2xl bg-white border border-hairline p-10 text-center space-y-2">
+                <p className="font-serif text-lg text-ink">No matching students</p>
+                <p className="text-xs text-ink-subtle">
+                  Try clearing your search or level filter to view all {students.length} students.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setLevelFilter('ALL');
+                    setAttentionFilter('all');
+                  }}
+                  className="mt-2 inline-flex px-3.5 py-1.5 rounded-lg border border-hairline text-xs font-semibold text-ink hover:bg-desk cursor-pointer"
+                >
+                  Reset filters
+                </button>
+              </div>
+            ) : rosterView === 'table' ? (
+              <div className="rounded-2xl bg-white border border-hairline overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-hairline text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-subtle bg-desk/45">
+                      <th className="py-2.5 px-4">Student</th>
+                      <th className="py-2.5 px-3">Level</th>
+                      <th className="py-2.5 px-3">Trend</th>
+                      <th className="py-2.5 px-3 text-right">Lessons</th>
+                      <th className="py-2.5 px-3 text-right">STT</th>
+                      <th className="py-2.5 px-3 text-right">Open focus</th>
+                      <th className="py-2.5 px-4 text-right">Last lesson</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-hairline tabular-nums">
+                    {filteredStudents.map((student) => {
+                      const openCount = student.focusItems.filter((i) => i.status === 'open').length;
+                      const checkDue =
+                        student.lessonCount > 0 && (student.lessonCount + 1) % 3 === 0;
+                      return (
+                        <tr
+                          key={student.id}
+                          onClick={() => setSelectedStudentId(student.id)}
+                          className="hover:bg-desk/50 transition-colors cursor-pointer"
+                        >
+                          <td className="py-2.5 px-4 font-semibold text-ink">
+                            <div className="flex items-center gap-2">
+                              <span>{student.name}</span>
+                              {student.status === 'inactive' && (
+                                <span className="text-[10px] font-medium text-ink-subtle">
+                                  (Inactive)
+                                </span>
+                              )}
+                              {checkDue && (
+                                <span className="text-[10px] font-semibold text-[#7a5a10] bg-cream px-1.5 py-0.5 rounded">
+                                  Check due
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 font-medium text-[#6e5415]">
+                            {student.level || '—'}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                                student.trend === 'Needs focus'
+                                  ? 'bg-[#fef6dc] text-[#7a5a10]'
+                                  : student.trend === 'Holding steady'
+                                    ? 'bg-[#e9f1f7] text-[#2d587a]'
+                                    : 'bg-[#e8f4ec] text-[#23633c]'
+                              }`}
+                            >
+                              {student.trend}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-right text-ink">{student.lessonCount}</td>
+                          <td className="py-2.5 px-3 text-right text-ink-muted">
+                            {student.lastSpeakingTime > 0 ? `${student.lastSpeakingTime}%` : '—'}
+                          </td>
+                          <td className="py-2.5 px-3 text-right text-ink-muted">{openCount}</td>
+                          <td className="py-2.5 px-4 text-right text-ink-subtle">
+                            {student.lastLessonDate || 'Not yet'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             ) : (
               <div className="space-y-8">
                 {(['active', 'inactive'] as const).map((groupStatus) => {
@@ -1192,56 +1365,68 @@ export default function App() {
                         {groupStatus === 'active' ? 'Active' : 'Inactive'} ({groupList.length})
                       </h2>
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {groupList.map((student) => (
-                          <button
-                            key={student.id}
-                            type="button"
-                            onClick={() => setSelectedStudentId(student.id)}
-                            className="text-left rounded-2xl bg-white border border-hairline p-5 hover:border-mist-line hover:shadow-xs transition-all cursor-pointer flex flex-col justify-between gap-4"
-                          >
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="flex items-center gap-3 min-w-0">
-                                <div className="w-11 h-11 rounded-full bg-[#e9f1f7] border border-mist-line flex items-center justify-center text-base font-serif text-ink shrink-0">
-                                  {student.name.charAt(0).toUpperCase()}
+                        {groupList.map((student) => {
+                          const openCount = student.focusItems.filter(
+                            (i) => i.status === 'open',
+                          ).length;
+                          const checkDue =
+                            student.lessonCount > 0 && (student.lessonCount + 1) % 3 === 0;
+                          return (
+                            <button
+                              key={student.id}
+                              type="button"
+                              onClick={() => setSelectedStudentId(student.id)}
+                              className="text-left rounded-2xl bg-white border border-hairline p-5 hover:border-mist-line hover:shadow-xs transition-all cursor-pointer flex flex-col justify-between gap-4"
+                            >
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div className="w-11 h-11 rounded-full bg-[#e9f1f7] border border-mist-line flex items-center justify-center text-base font-serif text-ink shrink-0">
+                                    {student.name.charAt(0).toUpperCase()}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <h3 className="font-serif text-xl text-ink truncate">
+                                      {student.name}
+                                    </h3>
+                                    <p className="text-xs text-ink-subtle truncate">
+                                      {student.learningLanguage || 'English'}
+                                      {student.nativeLanguage ? ` · ${student.nativeLanguage}` : ''}
+                                      {openCount > 0 ? ` · ${openCount} open` : ''}
+                                    </p>
+                                  </div>
                                 </div>
-                                <div className="min-w-0">
-                                  <h3 className="font-serif text-xl text-ink truncate">
-                                    {student.name}
-                                  </h3>
-                                  <p className="text-xs text-ink-subtle truncate">
-                                    {student.learningLanguage || 'English'}
-                                    {student.nativeLanguage ? ` · ${student.nativeLanguage}` : ''}
-                                  </p>
-                                </div>
+                                {student.level && (
+                                  <span className="text-xs font-bold tracking-wide text-[#6e5415] shrink-0">
+                                    {student.level}
+                                  </span>
+                                )}
                               </div>
-                              {student.level && (
-                                <span className="text-xs font-semibold text-[#6e5415] shrink-0">
-                                  {student.level}
-                                </span>
-                              )}
-                            </div>
 
-                            <div className="flex items-center justify-between pt-3 border-t border-hairline text-xs text-ink-subtle tabular-nums">
-                              <span>
-                                {student.lessonCount}{' '}
-                                {student.lessonCount === 1 ? 'lesson' : 'lessons'}
-                                {student.lastSpeakingTime > 0
-                                  ? ` · ${student.lastSpeakingTime}% STT`
-                                  : ''}
-                              </span>
-                              <span
-                                className={
-                                  student.status === 'active'
-                                    ? 'font-semibold text-[#23633c]'
-                                    : 'text-ink-subtle'
-                                }
-                              >
-                                {student.lastLessonDate ||
-                                  (student.status === 'active' ? 'Active' : 'Inactive')}
-                              </span>
-                            </div>
-                          </button>
-                        ))}
+                              <div className="flex items-center justify-between pt-3 border-t border-hairline text-xs text-ink-subtle tabular-nums">
+                                <span>
+                                  {student.lessonCount}{' '}
+                                  {student.lessonCount === 1 ? 'lesson' : 'lessons'}
+                                  {student.lastSpeakingTime > 0
+                                    ? ` · ${student.lastSpeakingTime}% STT`
+                                    : ''}
+                                </span>
+                                <span
+                                  className={
+                                    checkDue
+                                      ? 'font-semibold text-[#7a5a10]'
+                                      : student.status === 'active'
+                                        ? 'font-semibold text-[#23633c]'
+                                        : 'text-ink-subtle'
+                                  }
+                                >
+                                  {checkDue
+                                    ? 'Level check next'
+                                    : student.lastLessonDate ||
+                                      (student.status === 'active' ? 'Active' : 'Inactive')}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
                     </section>
                   );

@@ -158,7 +158,15 @@ function mapLessonDoc(
     newWordsCount: Number(data.newWordsCount ?? 0),
     vocabulary: Array.isArray(data.vocabulary) ? data.vocabulary : [],
     grammar: Array.isArray(data.grammar) ? data.grammar : [],
-    pronunciation: Array.isArray(data.pronunciation) ? data.pronunciation : [],
+    pronunciation: Array.isArray(data.pronunciation)
+      ? data.pronunciation.map((p: Record<string, unknown>) => ({
+          word: String(p?.word ?? ''),
+          ...(typeof p?.heard === 'string' && p.heard.trim() ? { heard: p.heard.trim() } : {}),
+          ipa: String(p?.ipa ?? ''),
+          guide: String(p?.guide ?? ''),
+          googleQuery: String(p?.googleQuery ?? `how to pronounce ${String(p?.word ?? '')}`),
+        }))
+      : [],
     whatWentWell: Array.isArray(data.whatWentWell) ? data.whatWentWell.map(String) : [],
     areasToImprove: Array.isArray(data.areasToImprove) ? data.areasToImprove.map(String) : [],
     homework: String(data.homework ?? ''),
@@ -767,8 +775,10 @@ export async function updateLessonContent(
     clean.pronunciation = updates.pronunciation
       .map((p) => {
         const word = String(p.word ?? '').trim().slice(0, 60);
+        const heard = String(p.heard ?? '').trim().slice(0, 60);
         return {
           word,
+          ...(heard ? { heard } : {}),
           ipa: String(p.ipa ?? '').trim().slice(0, 60),
           guide: String(p.guide ?? '').trim().slice(0, 260),
           googleQuery: `how to pronounce ${word}`,

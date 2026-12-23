@@ -45,6 +45,16 @@ export function OverviewDashboardView({
     (s) => s.lessonCount > 0 && (s.lessonCount + 1) % 3 === 0,
   );
   const recentLessons = lessons.slice(0, 5);
+  const avgSpeakingTime =
+    lessons.length > 0
+      ? Math.round(lessons.reduce((sum, l) => sum + l.speakingTimePercent, 0) / lessons.length)
+      : 0;
+
+  const prepQueue = activeStudents.slice(0, 5).map((student) => {
+    const lastLesson = lessons.find((l) => l.studentId === student.id);
+    const openFocus = student.focusItems.find((i) => i.status === 'open')?.text;
+    return { student, lastLesson, openFocus };
+  });
 
   return (
     <div className="max-w-[1040px] mx-auto space-y-8">
@@ -121,17 +131,17 @@ export function OverviewDashboardView({
 
         <div className="rounded-2xl bg-white border border-hairline px-5 py-4">
           <p className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-subtle">
-            Lessons saved
+            Avg. Student STT
           </p>
           <p className="font-serif text-3xl text-ink mt-1.5 tabular-nums">
-            {lessons.length}
+            {avgSpeakingTime > 0 ? `${avgSpeakingTime}%` : '—'}
           </p>
         </div>
       </div>
 
       {/* Main 2-column grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left column: Needs review + Recent lessons */}
+        {/* Left column: Needs review + Class Prep + Recent lessons */}
         <div className="lg:col-span-7 space-y-6">
           <section className="rounded-2xl bg-white border border-hairline p-6 space-y-4">
             <div className="flex items-center justify-between gap-3">
@@ -194,6 +204,64 @@ export function OverviewDashboardView({
               </ul>
             )}
           </section>
+
+          {prepQueue.length > 0 && (
+            <section className="rounded-2xl bg-white border border-hairline p-6 space-y-4">
+              <div>
+                <h2 className="font-serif text-[21px] text-ink">Class prep snapshot</h2>
+                <p className="text-xs text-ink-subtle mt-0.5">
+                  Where you left off with active students and their top open grammar focus.
+                </p>
+              </div>
+              <ul className="divide-y divide-hairline border border-hairline rounded-xl overflow-hidden">
+                {prepQueue.map(({ student, lastLesson, openFocus }) => (
+                  <li
+                    key={student.id}
+                    className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-desk/35 transition-colors"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectStudent(student.id)}
+                      className="text-left min-w-0 flex-1 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="font-semibold text-ink">{student.name}</span>
+                        {student.level && (
+                          <span className="text-ink-subtle font-medium">{student.level}</span>
+                        )}
+                        <span className="text-ink-subtle tabular-nums">
+                          · {student.lessonCount} {student.lessonCount === 1 ? 'lesson' : 'lessons'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-ink-muted mt-0.5 truncate">
+                        {lastLesson?.lessonEndedAt
+                          ? `Left off: ${lastLesson.lessonEndedAt}`
+                          : openFocus
+                            ? `Focus: ${openFocus}`
+                            : student.goals || 'Ready for first lesson notes'}
+                      </p>
+                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onRecordLesson(student.id)}
+                        className="px-2.5 py-1 rounded-md border border-[#efc9c5] bg-[#fdf2f1] text-[#b5372a] text-[11px] font-semibold hover:bg-[#fae4e2] cursor-pointer"
+                      >
+                        Record
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onNewLesson(student.id)}
+                        className="px-2.5 py-1 rounded-md border border-hairline bg-white text-ink text-[11px] font-semibold hover:bg-desk cursor-pointer"
+                      >
+                        Upload
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <section className="rounded-2xl bg-white border border-hairline p-6 space-y-4">
             <div className="flex items-center justify-between gap-3">

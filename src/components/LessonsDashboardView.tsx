@@ -1,4 +1,5 @@
-import { ChevronRight, FileAudio, Plus } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ChevronRight, FileAudio, Plus, Search } from 'lucide-react';
 import type { LessonStatus, LessonWithStudent } from '../types';
 
 interface LessonsDashboardViewProps {
@@ -40,8 +41,37 @@ export function LessonsDashboardView({
   onNewLesson,
   onSelectLesson,
 }: LessonsDashboardViewProps) {
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | LessonStatus>('all');
+  const [studentFilter, setStudentFilter] = useState<string>('all');
+
+  const studentNames = useMemo(
+    () =>
+      Array.from(new Set(lessons.map((l) => l.studentName))).sort((a, b) =>
+        a.localeCompare(b),
+      ),
+    [lessons],
+  );
+
+  const filteredLessons = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return lessons.filter((l) => {
+      if (statusFilter !== 'all' && l.status !== statusFilter) return false;
+      if (studentFilter !== 'all' && l.studentName !== studentFilter) return false;
+      if (!q) return true;
+      return (
+        l.title.toLowerCase().includes(q) ||
+        l.studentName.toLowerCase().includes(q) ||
+        l.vocabulary.some((v) => v.term.toLowerCase().includes(q))
+      );
+    });
+  }, [lessons, query, statusFilter, studentFilter]);
+
+  const visibleGroups =
+    statusFilter === 'all' ? GROUPS : GROUPS.filter((g) => g.status === statusFilter);
+
   return (
-    <div className="max-w-[980px] mx-auto space-y-8">
+    <div className="max-w-[980px] mx-auto space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-serif text-[32px] leading-tight text-ink">Lessons</h1>
@@ -58,6 +88,67 @@ export function LessonsDashboardView({
           <span>New Lesson</span>
         </button>
       </div>
+
+      {lessons.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
+            <div className="relative flex-1 max-w-xs min-w-[200px]">
+              <Search
+                className="w-4 h-4 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search title, student, or word…"
+                aria-label="Search lessons"
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-lg bg-white border border-hairline focus:outline-none focus:ring-2 focus:ring-mist-line"
+              />
+            </div>
+
+            {studentNames.length > 1 && (
+              <select
+                aria-label="Filter by student"
+                value={studentFilter}
+                onChange={(e) => setStudentFilter(e.target.value)}
+                className="px-3 py-2 rounded-lg border border-hairline bg-white text-xs font-medium text-ink focus:outline-none focus:ring-2 focus:ring-mist-line"
+              >
+                <option value="all">All students ({studentNames.length})</option>
+                {studentNames.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div className="inline-flex items-center p-1 bg-white border border-hairline rounded-lg">
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'draft', label: 'Needs review' },
+                { id: 'confirmed', label: 'Confirmed' },
+                { id: 'sent', label: 'Completed' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setStatusFilter(opt.id)}
+                className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  statusFilter === opt.id
+                    ? 'bg-ink text-white'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="rounded-2xl bg-white border border-hairline p-10 text-center text-sm text-ink-subtle">
@@ -78,10 +169,28 @@ export function LessonsDashboardView({
             <span>New Lesson</span>
           </button>
         </div>
+      ) : filteredLessons.length === 0 ? (
+        <div className="rounded-2xl bg-white border border-hairline p-10 text-center space-y-2">
+          <p className="font-serif text-lg text-ink">No matching lessons</p>
+          <p className="text-xs text-ink-subtle">
+            Try clearing your search or selecting another student or workflow status.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              setStatusFilter('all');
+              setStudentFilter('all');
+            }}
+            className="mt-2 inline-flex px-3.5 py-1.5 rounded-lg border border-hairline text-xs font-semibold text-ink hover:bg-desk cursor-pointer"
+          >
+            Reset filters
+          </button>
+        </div>
       ) : (
         <div className="space-y-7">
-          {GROUPS.map((group) => {
-            const groupLessons = lessons.filter((l) => l.status === group.status);
+          {visibleGroups.map((group) => {
+            const groupLessons = filteredLessons.filter((l) => l.status === group.status);
             return (
               <section key={group.status} className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -129,15 +238,17 @@ export function LessonsDashboardView({
                               </div>
                               <p className="text-xs text-ink-subtle mt-0.5 tabular-nums truncate">
                                 {lesson.studentName}
-                                {lesson.studentLevel ? ` (${lesson.studentLevel})` : ''} · Lesson{' '}
-                                {lesson.lessonNumber} · {lesson.lessonLength} ·{' '}
-                                {lesson.newWordsCount} new words
+                                {lesson.observedLevel || lesson.studentLevel
+                                  ? ` (${lesson.observedLevel || lesson.studentLevel})`
+                                  : ''}{' '}
+                                · Lesson {lesson.lessonNumber} · {lesson.lessonLength} ·{' '}
+                                {lesson.speakingTimePercent}% STT · {lesson.newWordsCount} words
                               </p>
                             </div>
                           </div>
 
                           <div className="flex items-center gap-3 shrink-0">
-                            <span className="hidden sm:inline text-xs text-ink-subtle">
+                            <span className="hidden sm:inline text-xs text-ink-subtle tabular-nums">
                               {lesson.date}
                             </span>
                             <ChevronRight className="w-4 h-4 text-ink-subtle" aria-hidden="true" />

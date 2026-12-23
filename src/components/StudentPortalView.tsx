@@ -1,10 +1,16 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
   Check,
   ChevronRight,
   Download,
+  Eye,
   LogOut,
   MessageSquarePlus,
+  RotateCcw,
+  Sparkles,
   Volume2,
 } from 'lucide-react';
 import { RecapLogo } from './RecapLogo';
@@ -52,13 +58,20 @@ export function StudentPortalView({
   onSaveSuggestion,
   onSignOut,
 }: StudentPortalViewProps) {
-  const [activeTab, setActiveTab] = useState<'progress' | 'forum'>('progress');
+  const [activeTab, setActiveTab] = useState<'progress' | 'practice' | 'forum'>('progress');
   const [selectedLesson, setSelectedLesson] = useState<LessonNoteRecord | null>(null);
   const [suggestionDraft, setSuggestionDraft] = useState(student.studentSuggestion || '');
   const [savingSuggestion, setSavingSuggestion] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [speakingWord, setSpeakingWord] = useState<string | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string>('');
+  const [deckMode, setDeckMode] = useState<'vocab' | 'grammar'>('vocab');
+  const [vocabIndex, setVocabIndex] = useState(0);
+  const [vocabRevealed, setVocabRevealed] = useState(false);
+  const [practicedTerms, setPracticedTerms] = useState<Record<string, boolean>>({});
+  const [grammarIndex, setGrammarIndex] = useState(0);
+  const [grammarRevealed, setGrammarRevealed] = useState(false);
+  const [masteredGrammar, setMasteredGrammar] = useState<Record<string, boolean>>({});
 
   const forumActor: ForumActor = useMemo(
     () => ({
@@ -99,6 +112,67 @@ export function StudentPortalView({
 
   const activeMonthKey = selectedMonth || monthOptions[0]?.key || '';
   const activeMonthOption = monthOptions.find((m) => m.key === activeMonthKey) ?? monthOptions[0];
+
+  const practiceVocabDeck = useMemo(() => {
+    const seen = new Set<string>();
+    const cards: {
+      key: string;
+      term: string;
+      definition: string;
+      example: string;
+      lessonTitle: string;
+      lessonDate: string;
+    }[] = [];
+    for (const lesson of lessons) {
+      for (const item of lesson.vocabulary) {
+        const norm = item.term.trim().toLowerCase();
+        if (!norm || seen.has(norm)) continue;
+        seen.add(norm);
+        cards.push({
+          key: `${lesson.id}-${norm}`,
+          term: item.term,
+          definition: item.definition,
+          example: item.example,
+          lessonTitle: lesson.title,
+          lessonDate: lesson.date,
+        });
+      }
+    }
+    return cards;
+  }, [lessons]);
+
+  const practiceGrammarDeck = useMemo(() => {
+    const cards: {
+      key: string;
+      said: string;
+      correct: string;
+      explanation: string;
+      lessonTitle: string;
+      lessonDate: string;
+    }[] = [];
+    for (const lesson of lessons) {
+      lesson.grammar.forEach((item, idx) => {
+        if (!item.said.trim() || !item.correct.trim()) return;
+        cards.push({
+          key: `${lesson.id}-g-${idx}`,
+          said: item.said,
+          correct: item.correct,
+          explanation: item.explanation,
+          lessonTitle: lesson.title,
+          lessonDate: lesson.date,
+        });
+      });
+    }
+    return cards;
+  }, [lessons]);
+
+  const safeVocabIdx = practiceVocabDeck.length > 0 ? vocabIndex % practiceVocabDeck.length : 0;
+  const activeVocabCard = practiceVocabDeck[safeVocabIdx];
+  const practicedVocabCount = Object.values(practicedTerms).filter(Boolean).length;
+
+  const safeGrammarIdx = practiceGrammarDeck.length > 0 ? grammarIndex % practiceGrammarDeck.length : 0;
+  const activeGrammarCard = practiceGrammarDeck[safeGrammarIdx];
+  const masteredGrammarCount = Object.values(masteredGrammar).filter(Boolean).length;
 
   const handleSaveSuggestion = async () => {
     setSavingSuggestion(true);
@@ -159,6 +233,20 @@ export function StudentPortalView({
           </button>
           <button
             type="button"
+            onClick={() => {
+              setActiveTab('practice');
+              setSelectedLesson(null);
+            }}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTab === 'practice'
+                ? 'bg-mist text-ink'
+                : 'text-ink-muted hover:text-ink hover:bg-desk'
+            }`}
+          >
+            Practice Deck
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('forum')}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'forum'
@@ -192,6 +280,296 @@ export function StudentPortalView({
             isTutor={false}
             canDeleteOwnEmailPosts={isEmailStudent}
           />
+        ) : activeTab === 'practice' ? (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-ink-subtle">
+                  Personal Self-Study · {student.englishVariant || 'British English'}
+                </p>
+                <h1 className="font-serif text-[28px] leading-tight text-ink mt-1">
+                  Practice Deck
+                </h1>
+                <p className="text-xs text-ink-subtle mt-1">
+                  Built automatically from Brenda’s confirmed notes so you can review your real words and grammar checks between classes.
+                </p>
+              </div>
+
+              <div className="inline-flex items-center gap-1 p-1 bg-white border border-hairline rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setDeckMode('vocab')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors tabular-nums ${
+                    deckMode === 'vocab' ? 'bg-ink text-white' : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Vocabulary ({practiceVocabDeck.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeckMode('grammar')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors tabular-nums ${
+                    deckMode === 'grammar' ? 'bg-ink text-white' : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Grammar Spot &amp; Fix ({practiceGrammarDeck.length})</span>
+                </button>
+              </div>
+            </div>
+
+            {isLoadingLessons ? (
+              <div className="rounded-2xl bg-white border border-hairline p-10 text-center text-xs text-ink-subtle">
+                Loading your practice deck…
+              </div>
+            ) : deckMode === 'vocab' ? (
+              practiceVocabDeck.length === 0 || !activeVocabCard ? (
+                <div className="rounded-2xl bg-white border border-hairline p-10 text-center space-y-2">
+                  <p className="font-serif text-lg text-ink">No vocabulary cards yet</p>
+                  <p className="text-xs text-ink-subtle">
+                    As soon as Brenda confirms your lesson notes, your words and real class sentences appear here automatically.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between text-xs text-ink-subtle tabular-nums">
+                    <span>
+                      Card {safeVocabIdx + 1} of {practiceVocabDeck.length} · From {activeVocabCard.lessonDate}
+                    </span>
+                    <span>
+                      {practicedVocabCount} / {practiceVocabDeck.length} reviewed this session
+                    </span>
+                  </div>
+
+                  <div className="rounded-2xl bg-white border border-hairline p-7 sm:p-9 space-y-6">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-[0.09em] text-ink-subtle">
+                          {activeVocabCard.lessonTitle}
+                        </p>
+                        <h2 className="font-serif text-[32px] leading-tight text-ink mt-1.5">
+                          {activeVocabCard.term}
+                        </h2>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleListen(activeVocabCard.term)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-mist border border-mist-line text-xs font-semibold text-ink cursor-pointer"
+                      >
+                        <Volume2 className="w-3.5 h-3.5 text-[#2d587a]" aria-hidden="true" />
+                        <span>{speakingWord === activeVocabCard.term ? 'Playing…' : 'Listen'}</span>
+                      </button>
+                    </div>
+
+                    {vocabRevealed ? (
+                      <div className="space-y-3 rounded-xl bg-desk/50 border border-hairline p-5">
+                        <div>
+                          <p className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-subtle">
+                            Meaning
+                          </p>
+                          <p className="text-sm text-ink mt-1 leading-relaxed">
+                            {activeVocabCard.definition}
+                          </p>
+                        </div>
+                        {activeVocabCard.example && (
+                          <div className="pt-2 border-t border-hairline">
+                            <p className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-subtle">
+                              From your lesson
+                            </p>
+                            <p className="font-serif italic text-sm text-ink-muted mt-1 leading-relaxed">
+                              {activeVocabCard.example}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setVocabRevealed(true)}
+                        className="w-full py-8 rounded-xl border border-dashed border-hairline bg-cream/40 hover:bg-cream/70 transition-colors flex flex-col items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Eye className="w-4 h-4 text-ink-muted" aria-hidden="true" />
+                        <span className="text-xs font-semibold text-ink">
+                          Say a sentence with this word, then tap to reveal meaning
+                        </span>
+                      </button>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-hairline">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVocabIndex((i) =>
+                              i === 0 ? practiceVocabDeck.length - 1 : i - 1,
+                            );
+                            setVocabRevealed(false);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-hairline text-xs font-semibold text-ink hover:bg-desk cursor-pointer"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Previous</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVocabIndex((i) => (i + 1) % practiceVocabDeck.length);
+                            setVocabRevealed(false);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-hairline text-xs font-semibold text-ink hover:bg-desk cursor-pointer"
+                        >
+                          <span>Next</span>
+                          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPracticedTerms((prev) => ({
+                            ...prev,
+                            [activeVocabCard.key]: !prev[activeVocabCard.key],
+                          }));
+                          setVocabRevealed(false);
+                          setVocabIndex((i) => (i + 1) % practiceVocabDeck.length);
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                          practicedTerms[activeVocabCard.key]
+                            ? 'bg-[#e8f4ec] text-[#23633c] border border-[#cde6d5]'
+                            : 'bg-ink text-white hover:bg-[#3f342c]'
+                        }`}
+                      >
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {practicedTerms[activeVocabCard.key] ? 'Practiced · Next' : 'Got it · Next'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )
+            ) : practiceGrammarDeck.length === 0 || !activeGrammarCard ? (
+              <div className="rounded-2xl bg-white border border-hairline p-10 text-center space-y-2">
+                <p className="font-serif text-lg text-ink">No grammar checks yet</p>
+                <p className="text-xs text-ink-subtle">
+                  Spot-and-fix cards appear automatically from grammar points Brenda highlights in your confirmed lessons.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between text-xs text-ink-subtle tabular-nums">
+                  <span>
+                    Check {safeGrammarIdx + 1} of {practiceGrammarDeck.length} · From {activeGrammarCard.lessonDate}
+                  </span>
+                  <span>
+                    {masteredGrammarCount} / {practiceGrammarDeck.length} checked this session
+                  </span>
+                </div>
+
+                <div className="rounded-2xl bg-white border border-hairline p-7 sm:p-9 space-y-5">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-[0.09em] text-ink-subtle">
+                      Spot &amp; fix from · {activeGrammarCard.lessonTitle}
+                    </p>
+                    <div className="mt-3 rounded-xl bg-cream/80 border border-[#ecd99b] px-5 py-4">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#7a5a10]">
+                        Can you improve this sentence out loud?
+                      </p>
+                      <p className="font-serif text-xl text-ink mt-1.5 leading-snug">
+                        “{activeGrammarCard.said}”
+                      </p>
+                    </div>
+                  </div>
+
+                  {grammarRevealed ? (
+                    <div className="rounded-xl bg-mist/60 border border-mist-line p-5 space-y-2">
+                      <p className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#2d587a]">
+                        Natural version
+                      </p>
+                      <p className="text-base font-semibold text-ink">
+                        “{activeGrammarCard.correct}”
+                      </p>
+                      <p className="text-xs text-ink-muted leading-relaxed pt-1">
+                        <span className="font-semibold text-ink">Quick rule:</span>{' '}
+                        {activeGrammarCard.explanation}
+                      </p>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setGrammarRevealed(true)}
+                      className="w-full py-6 rounded-xl border border-dashed border-hairline bg-desk/35 hover:bg-desk/60 transition-colors flex items-center justify-center gap-2 text-xs font-semibold text-ink cursor-pointer"
+                    >
+                      <Eye className="w-4 h-4 text-ink-muted" aria-hidden="true" />
+                      <span>Reveal correction &amp; self-check rule</span>
+                    </button>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-hairline">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGrammarIndex((i) =>
+                            i === 0 ? practiceGrammarDeck.length - 1 : i - 1,
+                          );
+                          setGrammarRevealed(false);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-hairline text-xs font-semibold text-ink hover:bg-desk cursor-pointer"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Previous</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGrammarIndex((i) => (i + 1) % practiceGrammarDeck.length);
+                          setGrammarRevealed(false);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-hairline text-xs font-semibold text-ink hover:bg-desk cursor-pointer"
+                      >
+                        <span>Next</span>
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                      {grammarRevealed && (
+                        <button
+                          type="button"
+                          onClick={() => setGrammarRevealed(false)}
+                          className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs text-ink-subtle hover:text-ink cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                          <span>Hide</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMasteredGrammar((prev) => ({
+                          ...prev,
+                          [activeGrammarCard.key]: !prev[activeGrammarCard.key],
+                        }));
+                        setGrammarRevealed(false);
+                        setGrammarIndex((i) => (i + 1) % practiceGrammarDeck.length);
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                        masteredGrammar[activeGrammarCard.key]
+                          ? 'bg-[#e8f4ec] text-[#23633c] border border-[#cde6d5]'
+                          : 'bg-ink text-white hover:bg-[#3f342c]'
+                      }`}
+                    >
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        {masteredGrammar[activeGrammarCard.key] ? 'Checked · Next' : 'Got it · Next'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         ) : selectedLesson ? (
           /* Read-only student lesson view with PDF download ONLY */
           <div className="space-y-5">
@@ -270,9 +648,14 @@ export function StudentPortalView({
                           className="bg-mist rounded-2xl px-5 py-4 flex items-center justify-between gap-3"
                         >
                           <div>
-                            <div className="flex items-baseline gap-2">
+                            <div className="flex flex-wrap items-baseline gap-2">
                               <h3 className="text-sm font-semibold text-ink">{item.word}</h3>
                               <span className="text-xs text-ink-subtle">{item.ipa}</span>
+                              {item.heard && (
+                                <span className="text-[11px] font-medium text-[#7a5a10] bg-cream px-2 py-0.5 rounded-md">
+                                  Heard: “{item.heard}”
+                                </span>
+                              )}
                             </div>
                             <p className="text-xs text-ink-muted mt-1">{item.guide}</p>
                           </div>

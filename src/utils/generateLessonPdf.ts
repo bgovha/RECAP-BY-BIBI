@@ -319,7 +319,10 @@ export function generateLessonPdf(
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.4);
     doc.setTextColor(...COLORS.inkSubtle);
-    doc.text(item.ipa, MARGIN_X + 26 + wordW, pY + 20);
+    const ipaAndHeard = item.heard
+      ? `${item.ipa}  ·  Heard: "${item.heard}"`
+      : item.ipa;
+    doc.text(ipaAndHeard, MARGIN_X + 26 + wordW, pY + 20);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.1);
